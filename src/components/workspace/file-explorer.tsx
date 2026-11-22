@@ -5,6 +5,7 @@ import { ArrowDownUp, ChevronRight, ChevronsDownUp, EllipsisVertical, FilePen, F
 import type { TreeNote } from "./api";
 import { shallowEqual, useWorkspaceActions, useWorkspaceSelector, type SortOrder } from "./store";
 import { Bar, IconButton, Menu, nf, useMenu, type MenuItem } from "./ui";
+import { folderQuery } from "./search/operators";
 // --- canvas track: .canvas files get their own icon and a "New canvas" command ---
 import { LayoutDashboard } from "lucide-react";
 import { canvasTitle, isCanvasPath } from "@/lib/canvas";
@@ -308,6 +309,8 @@ export function FileExplorer() {
           { label: "New note", onSelect: () => actions.newNote(row.path) },
           { label: "New folder", onSelect: () => actions.newFolder(row.path) },
           { label: "New canvas", onSelect: () => void newCanvas(actions, row.path) }, // canvas track
+          "separator",
+          { label: "Search in folder", onSelect: () => actions.searchFor(folderQuery(row.path)) },
           "separator",
           { label: "Rename…", shortcut: "F2", onSelect: () => actions.renameFolder(row.path) },
           { label: "Delete", danger: true, onSelect: () => actions.deleteFolder(row.path) },
