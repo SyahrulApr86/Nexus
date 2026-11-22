@@ -10,7 +10,22 @@ export type FullNote = NoteRef & {
   updatedAt: string;
   backlinks: Backlink[];
 };
-export type SearchHit = NoteRef & { snippet: string };
+/** Mirrors SearchHit in src/lib/search.ts: snippets carry << >> around each match. */
+export type SearchHit = NoteRef & { snippet: string; snippets: string[]; matchCount: number; updatedAt: string };
+export type SearchSort = "relevance" | "modified" | "created" | "name";
+/** Mirrors SearchResult in src/lib/search.ts (GET /api/search). */
+export type SearchResult = {
+  hits: SearchHit[];
+  /** Another page exists at offset + limit. */
+  hasMore: boolean;
+  /** The whole query respelled, for "Did you mean …?", or null. */
+  suggestion: string | null;
+  /** The hits came from the typo-tolerant fallback. */
+  fuzzy: boolean;
+  /** Positive words and phrases of the query, for highlights and jump-to-match. */
+  terms: string[];
+};
+export type SearchOptions = { sort?: SearchSort; offset?: number; limit?: number };
 export type TagCount = { tag: string; count: number };
 export type GraphData = {
   nodes: (NoteRef & { tags: string[]; ghost: boolean })[];
@@ -186,6 +201,61 @@ function importBody(files: File[]) {
   return fd;
 }
 
+/**
+ * The search answer in the SearchResult shape. A server from before paging answered with a bare
+ * array of { id, path, name, snippet }; it is wrapped (one page, terms taken from the plain words of
+ * the query) so a client that updates first keeps working.
+ */
+export function normalizeSearch(data: unknown, q: string): SearchResult {
+  if (Array.isArray(data)) {
+    return {
+      hits: data.map((h: Partial<SearchHit> & NoteRef) => ({
+        ...h,
+        snippet: h.snippet ?? "",
+        snippets: h.snippets ?? (h.snippet ? [h.snippet] : []),
+        matchCount: h.matchCount ?? 0,
+        updatedAt: h.updatedAt ?? "",
+      })),
+      hasMore: false,
+      suggestion: null,
+      fuzzy: false,
+      terms: plainTerms(q),
+    };
+  }
+  const r = (data ?? {}) as Partial<SearchResult>;
+  return {
+    hits: (r.hits ?? []).map((h) => ({ ...h, snippets: h.snippets ?? (h.snippet ? [h.snippet] : []), matchCount: h.matchCount ?? 0 })),
+    hasMore: !!r.hasMore,
+    suggestion: r.suggestion || null,
+    fuzzy: !!r.fuzzy,
+    terms: Array.isArray(r.terms) && r.terms.length ? r.terms : plainTerms(q),
+  };
+}
+
+/** Plain words and quoted phrases of a query: no operators, exclusions, tags, OR or brackets. */
+export function plainTerms(q: string): string[] {
+  const out: string[] = [];
+  let skip = false; // inside an operator's group, like line:(a b)
+  for (const m of q.matchAll(/(-?)"([^"]+)"|(\S+)/g)) {
+    if (skip) {
+      if (m[0].includes(")")) skip = false;
+      continue;
+    }
+    if (m[3]?.includes(":(") && !m[3].includes(")")) {
+      skip = true;
+      continue;
+    }
+    if (m[2] !== undefined) {
+      if (!m[1]) out.push(m[2].toLowerCase());
+      continue;
+    }
+    const w = m[3].replace(/^\(+|\)+$/g, "");
+    if (!w || w === "OR" || /^[-#[/]/.test(w) || w.includes(":")) continue;
+    out.push(w.toLowerCase());
+  }
+  return [...new Set(out)];
+}
+
 export type VaultSummary = { id: string; name: string; createdAt: string; isDefault: boolean; notes: number };
 export type ShareLink = { id: string; noteId: string; createdAt: string; expiresAt: string | null };
 
@@ -207,7 +277,13 @@ export const api = {
       method: "POST",
       body: json({ target, create, content }),
     }),
-  search: (q: string) => req<SearchHit[]>(`/api/search?q=${encodeURIComponent(q)}`),
+  search: async (q: string, opts: SearchOptions = {}): Promise<SearchResult> => {
+    const p = new URLSearchParams({ q });
+    if (opts.sort && opts.sort !== "relevance") p.set("sort", opts.sort);
+    if (opts.offset) p.set("offset", String(opts.offset));
+    if (opts.limit) p.set("limit", String(opts.limit));
+    return normalizeSearch(await req<unknown>(`/api/search?${p}`), q);
+  },
   tags: () => req<TagCount[]>("/api/tags"),
   byTag: (tag: string) => req<NoteRef[]>(`/api/tags?tag=${encodeURIComponent(tag)}`),
   graph: () => req<GraphData>("/api/graph"),
