@@ -209,7 +209,15 @@ describeDb("vaults API and vault scoping", () => {
     // In vault a2 it is there.
     expect((await call(noteRoute.GET(new Request("http://app.test"), params({ id })))).status).toBe(200);
     const hits = await call(searchRoute.GET(new Request("http://app.test/api/search?q=zebracorn")));
-    expect(hits.body.map((h: { id: string }) => h.id)).toEqual([id]);
+    expect(hits.body.hits.map((h: { id: string }) => h.id)).toEqual([id]);
+    expect(hits.body).toMatchObject({ hasMore: false, suggestion: null, fuzzy: false, terms: ["zebracorn"] });
+    // sort/offset/limit come from the query string; invalid values fall back to the defaults.
+    const paged = await call(searchRoute.GET(new Request("http://app.test/api/search?q=zebracorn&sort=name&offset=1&limit=5")));
+    expect(paged.body).toMatchObject({ hits: [], hasMore: false });
+    const lenient = await call(searchRoute.GET(new Request("http://app.test/api/search?q=zebracorn&sort=bogus&offset=-3&limit=x")));
+    expect(lenient.body.hits.map((h: { id: string }) => h.id)).toEqual([id]);
+    const badRegex = await call(searchRoute.GET(new Request("http://app.test/api/search?q=%2F(%2F")));
+    expect(badRegex.status).toBe(400);
     expect((await call(tagsRoute.GET(new Request("http://app.test/api/tags")))).body).toEqual(
       expect.arrayContaining([expect.objectContaining({ tag: "maths" })]),
     );
@@ -222,7 +230,7 @@ describeDb("vaults API and vault scoping", () => {
     for (const v of [undefined, a1]) {
       as(A, v);
       expect((await call(noteRoute.GET(new Request("http://app.test"), params({ id })))).status).toBe(404);
-      expect((await call(searchRoute.GET(new Request("http://app.test/api/search?q=zebracorn")))).body).toEqual([]);
+      expect((await call(searchRoute.GET(new Request("http://app.test/api/search?q=zebracorn")))).body.hits).toEqual([]);
       expect((await call(graphRoute.GET())).body.nodes.map((n: { id: string }) => n.id)).not.toContain(id);
       expect(JSON.stringify((await call(notesRoute.GET())).body)).not.toContain("Graph theory");
       expect((await call(historyRoute.GET(new Request("http://app.test"), params({ id })))).status).toBe(404);
@@ -257,7 +265,7 @@ describeDb("vaults API and vault scoping", () => {
     expect(r.map((x) => x.status)).toEqual(r.map(() => 404));
     // And without the header, user A's default vault never shows B's note.
     as(A);
-    expect((await call(searchRoute.GET(new Request("http://app.test/api/search?q=kumquat")))).body).toEqual([]);
+    expect((await call(searchRoute.GET(new Request("http://app.test/api/search?q=kumquat")))).body.hits).toEqual([]);
     as(B);
     expect((await call(noteRoute.GET(new Request("http://app.test"), params({ id: theirs.id })))).body.content).toBe(
       "#secret B's diary kumquat",
@@ -305,9 +313,9 @@ describeDb("vaults API and vault scoping", () => {
     expect(imp.status).toBe(200);
     as(A, a2);
     const inA2 = await call(searchRoute.GET(new Request("http://app.test/api/search?q=imported")));
-    expect(inA2.body.length).toBe(1);
+    expect(inA2.body.hits.length).toBe(1);
     as(A, a1);
-    expect((await call(searchRoute.GET(new Request("http://app.test/api/search?q=imported")))).body).toEqual([]);
+    expect((await call(searchRoute.GET(new Request("http://app.test/api/search?q=imported")))).body.hits).toEqual([]);
   });
 
   it("counts the per-user quota across vaults", async () => {

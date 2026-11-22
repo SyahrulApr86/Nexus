@@ -1,11 +1,325 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { db } from "@/db";
+import { note } from "@/db/schema";
 import { createNote } from "@/lib/notes";
-import { search } from "@/lib/search";
+import { search, type SearchOptions } from "@/lib/search";
+import { HttpError } from "@/lib/session";
 import { describeDb, useVaults } from "./fixtures";
 
 describeDb("vault search (src/lib/search.ts)", () => {
   const v = useVaults();
-  const names = async (q: string) => (await search(v.a, q)).map((r) => r.name).sort();
+  const names = async (q: string) => (await search(v.a, q)).hits.map((r) => r.name).sort();
+  const ordered = async (q: string, opts?: SearchOptions) => (await search(v.a, q, opts)).hits.map((r) => r.name);
+  const touch = (id: string, updatedAt: Date) => db.update(note).set({ updatedAt }).where(eq(note.id, id));
+
+  describe("result shape", () => {
+    it("returns hits with snippets, matchCount and updatedAt, plus terms and paging flags", async () => {
+      await createNote(v.a, "Garden", "Water the tomatoes.\n\nThe tomatoes need sun. More tomatoes later.");
+      const r = await search(v.a, "tomatoes");
+      expect(r).toMatchObject({ hasMore: false, suggestion: null, fuzzy: false, terms: ["tomatoes"] });
+      expect(r.hits).toHaveLength(1);
+      const [h] = r.hits;
+      expect(h.snippet).toContain("<<tomatoes>>");
+      expect(h.snippets[0]).toBe(h.snippet);
+      expect(h.snippets.length).toBeGreaterThanOrEqual(1);
+      expect(h.snippets.length).toBeLessThanOrEqual(3);
+      expect(h.matchCount).toBe(3);
+      expect(new Date(h.updatedAt).toISOString()).toBe(h.updatedAt);
+    });
+
+    it("has empty snippets and terms without text terms", async () => {
+      await createNote(v.a, "Tagged", "x #work");
+      const r = await search(v.a, "tag:work");
+      expect(r.terms).toEqual([]);
+      expect(r.hits[0]).toMatchObject({ snippet: "", snippets: [], matchCount: 0 });
+      expect((await search(v.a, "")).hits.map((h) => h.name)).toEqual(["Tagged"]);
+    });
+
+    it("lists phrases as one term and leaves negated words out", async () => {
+      await createNote(v.a, "Doc", "reading list for later");
+      expect((await search(v.a, '"Reading List" -draft OR Later')).terms).toEqual(["reading list", "later"]);
+    });
+  });
+
+  describe("words: accents, stemming and infix", () => {
+    it("matches accent-insensitively in both directions", async () => {
+      await createNote(v.a, "Paris", "Un café crème à la gare");
+      await createNote(v.a, "Resume", "My résumé is ready");
+      expect(await names("cafe")).toEqual(["Paris"]);
+      expect(await names("CAFÉ creme")).toEqual(["Paris"]);
+      expect(await names("resume")).toEqual(["Resume"]);
+      expect((await search(v.a, "cafe")).hits[0].snippet).toContain("<<café>>");
+    });
+
+    it("stems English and Indonesian, ranked below exact matches", async () => {
+      await createNote(v.a, "Runner", "He runs every morning");
+      await createNote(v.a, "Running", "running shoes");
+      await createNote(v.a, "Makan", "kami makan siang");
+      await createNote(v.a, "Studies", "two studies were done");
+      expect(await ordered("running")).toEqual(["Running", "Runner"]);
+      expect(await names("makanan")).toEqual(["Makan"]);
+      expect(await names("study")).toEqual(["Studies"]);
+      const stem = (await search(v.a, "makanan")).hits[0];
+      expect(stem.snippet).toContain("<<makan>>");
+    });
+
+    it("finds a word of 3+ characters inside other words, ranked below prefix matches", async () => {
+      await createNote(v.a, "Bookshelf", "a list of books");
+      await createNote(v.a, "Notes", "my notebook is full");
+      await createNote(v.a, "Short", "ab inside cab");
+      expect(await ordered("book")).toEqual(["Bookshelf", "Notes"]);
+      const infix = (await search(v.a, "book")).hits[1];
+      expect(infix.snippet).toContain("note<<book>>");
+      // Two characters: prefix only.
+      expect(await names("ab")).toEqual(["Short"]);
+      expect(await names("cab")).toEqual(["Short"]);
+    });
+
+    it("excludes with the prefix match only", async () => {
+      await createNote(v.a, "Art", "art history");
+      await createNote(v.a, "Start", "start here");
+      expect(await names("art")).toEqual(["Art", "Start"]);
+      expect(await names("-art")).toEqual(["Start"]);
+    });
+  });
+
+  describe("typo tolerance", () => {
+    it("falls back to the closest vault word and suggests the corrected query", async () => {
+      await createNote(v.a, "Kitchen", "The refrigerator is empty");
+      await createNote(v.a, "Other", "nothing here");
+      const r = await search(v.a, "refrigrator");
+      expect(r.fuzzy).toBe(true);
+      expect(r.suggestion).toBe("refrigerator");
+      expect(r.hits.map((h) => h.name)).toEqual(["Kitchen"]);
+      expect(r.terms).toEqual(["refrigerator"]);
+    });
+
+    it("keeps the rest of the query when correcting one word", async () => {
+      await createNote(v.a, "Plan", "quarterly roadmap #work");
+      const r = await search(v.a, "roadmpa tag:work");
+      expect(r.suggestion).toBe("roadmap tag:work");
+      expect(r.hits.map((h) => h.name)).toEqual(["Plan"]);
+    });
+
+    it("does not correct words that exist and suggests nothing for gibberish", async () => {
+      await createNote(v.a, "Cat", "cat");
+      await createNote(v.a, "Car", "car car");
+      const exists = await search(v.a, "cat");
+      expect(exists).toMatchObject({ suggestion: null, fuzzy: false });
+      const none = await search(v.a, "qqqzzzxxx");
+      expect(none).toMatchObject({ hits: [], suggestion: null, fuzzy: false });
+    });
+
+    it("suggests a spelling with more hits when the strict query found very little", async () => {
+      await createNote(v.a, "Typo", "the recieve button");
+      for (const n of ["One", "Two", "Three"]) await createNote(v.a, n, "please receive this");
+      const r = await search(v.a, "receve");
+      // "receve" is in no note: fuzzy results for the best correction.
+      expect(r.fuzzy).toBe(true);
+      expect(r.hits.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("ranking", () => {
+    it("orders name > heading > tag/property > body", async () => {
+      await createNote(v.a, "Body", "zeppelin mentioned in the body");
+      await createNote(v.a, "Heading", "intro\n## Zeppelin facts\ntext");
+      await createNote(v.a, "Prop", "---\ntopic: zeppelin\n---\ntext");
+      await createNote(v.a, "Zeppelin", "about airships");
+      expect(await ordered("zeppelin")).toEqual(["Zeppelin", "Heading", "Prop", "Body"]);
+    });
+
+    it("boosts an exact name match and breaks ties by recency", async () => {
+      const old = await createNote(v.a, "Alpha old", "omega");
+      const fresh = await createNote(v.a, "Alpha new", "omega");
+      await touch(old.id, new Date("2020-01-01T00:00:00Z"));
+      await touch(fresh.id, new Date("2026-01-01T00:00:00Z"));
+      expect(await ordered("omega")).toEqual(["Alpha new", "Alpha old"]);
+      await createNote(v.a, "omega", "nothing else");
+      expect((await ordered("omega"))[0]).toBe("omega");
+    });
+  });
+
+  describe("sort and paging", () => {
+    it("sorts by modified, created and name", async () => {
+      const b = await createNote(v.a, "b note", "pear");
+      const a = await createNote(v.a, "A note", "pear");
+      const c = await createNote(v.a, "c note", "pear");
+      await touch(b.id, new Date("2026-03-01T00:00:00Z"));
+      await touch(a.id, new Date("2026-01-01T00:00:00Z"));
+      // updatedAt is set explicitly (it would otherwise move to now()).
+      await db
+        .update(note)
+        .set({ createdAt: new Date("2025-01-01T00:00:00Z"), updatedAt: new Date("2026-02-01T00:00:00Z") })
+        .where(eq(note.id, c.id));
+      expect(await ordered("pear", { sort: "modified" })).toEqual(["b note", "c note", "A note"]);
+      expect(await ordered("pear", { sort: "name" })).toEqual(["A note", "b note", "c note"]);
+      expect(await ordered("pear", { sort: "created" })).toEqual(["A note", "b note", "c note"]);
+      expect(await ordered("", { sort: "modified" })).toEqual(["b note", "c note", "A note"]);
+    });
+
+    it("pages with offset/limit and reports hasMore", async () => {
+      for (let i = 0; i < 7; i++) await createNote(v.a, `Page ${i}`, "kiwi");
+      const p1 = await search(v.a, "kiwi", { sort: "name", limit: 3 });
+      const p2 = await search(v.a, "kiwi", { sort: "name", limit: 3, offset: 3 });
+      const p3 = await search(v.a, "kiwi", { sort: "name", limit: 3, offset: 6 });
+      expect(p1.hits.map((h) => h.name)).toEqual(["Page 0", "Page 1", "Page 2"]);
+      expect(p2.hits.map((h) => h.name)).toEqual(["Page 3", "Page 4", "Page 5"]);
+      expect(p3.hits.map((h) => h.name)).toEqual(["Page 6"]);
+      expect([p1.hasMore, p2.hasMore, p3.hasMore]).toEqual([true, true, false]);
+      // Out-of-range values are clamped, not errors.
+      expect((await search(v.a, "kiwi", { limit: 0 })).hits).toHaveLength(1);
+      expect((await search(v.a, "kiwi", { limit: 1000 })).hits).toHaveLength(7);
+      expect((await search(v.a, "kiwi", { offset: 99999 })).hits).toEqual([]);
+    });
+  });
+
+  describe("properties", () => {
+    it("matches existence, values, arrays, quotes, groups and negation", async () => {
+      await createNote(v.a, "P1", "---\nstatus: In Progress\ntags: [alpha, Beta]\nrating: 5\n---\nx");
+      await createNote(v.a, "P2", "---\nstatus: done\naliases:\n  - Café Notes\n---\ny");
+      await createNote(v.a, "P3", "no frontmatter");
+      expect(await names("[status]")).toEqual(["P1", "P2"]);
+      expect(await names("[STATUS]")).toEqual(["P1", "P2"]);
+      expect(await names("[status:done]")).toEqual(["P2"]);
+      expect(await names("[status:progress]")).toEqual(["P1"]);
+      expect(await names('[status:"in progress"]')).toEqual(["P1"]);
+      expect(await names("[tags:beta]")).toEqual(["P1"]);
+      expect(await names("[tags:#alpha]")).toEqual(["P1"]);
+      expect(await names("[aliases:cafe]")).toEqual(["P2"]);
+      expect(await names("[rating:5]")).toEqual(["P1"]);
+      expect(await names("[status:(done OR progress)]")).toEqual(["P1", "P2"]);
+      expect(await names("-[status:done]")).toEqual(["P1", "P3"]);
+      expect(await names("-[status]")).toEqual(["P3"]);
+      expect(await names("[missing]")).toEqual([]);
+    });
+  });
+
+  describe("tasks", () => {
+    it("matches task lines by status", async () => {
+      await createNote(v.a, "Todo", "- [ ] buy milk\n- [x] pay rent");
+      await createNote(v.a, "Done", "* [X] buy milk\n1. [ ] call mom");
+      await createNote(v.a, "Prose", "buy milk at the store");
+      expect(await names("task:milk")).toEqual(["Done", "Todo"]);
+      expect(await names("task-todo:milk")).toEqual(["Todo"]);
+      expect(await names("task-done:milk")).toEqual(["Done"]);
+      expect(await names("task-todo:mom")).toEqual(["Done"]);
+      expect(await names("task:(buy milk)")).toEqual(["Done", "Todo"]);
+      expect(await names("task:(milk rent)")).toEqual([]);
+      expect(await names("task-done:")).toEqual(["Done", "Todo"]);
+      expect(await names("task-todo:")).toEqual(["Done", "Todo"]);
+      // The checkbox itself is not a word: task-done:x is not "any done task".
+      expect(await names("task-done:x")).toEqual([]);
+    });
+  });
+
+  describe("section:", () => {
+    it("requires the terms in one heading section", async () => {
+      await createNote(v.a, "Same", "# Fruit\napple and pear\n# Veg\ncarrot");
+      await createNote(v.a, "Split", "# Fruit\napple\n## More\npear");
+      expect(await names("section:(apple pear)")).toEqual(["Same"]);
+      expect(await names("apple pear")).toEqual(["Same", "Split"]);
+      expect(await names("section:(fruit carrot)")).toEqual([]);
+      expect(await names("section:(veg carrot)")).toEqual(["Same"]);
+    });
+  });
+
+  describe("content:", () => {
+    it("searches the body only", async () => {
+      await createNote(v.a, "Walrus", "about seals");
+      await createNote(v.a, "Zoo", "the walrus pool");
+      expect(await names("walrus")).toEqual(["Walrus", "Zoo"]);
+      expect(await names("content:walrus")).toEqual(["Zoo"]);
+      expect(await names("content:-walrus")).toEqual(["Walrus"]);
+      expect(await names('content:"walrus pool"')).toEqual(["Zoo"]);
+    });
+  });
+
+  describe("match-case:", () => {
+    it("matches case-sensitively, ignore-case: is the default", async () => {
+      await createNote(v.a, "Upper", "Apple Inc released");
+      await createNote(v.a, "Lower", "an apple a day");
+      expect(await names("match-case:Apple")).toEqual(["Upper"]);
+      expect(await names("match-case:apple")).toEqual(["Lower"]);
+      expect(await names("ignore-case:APPLE")).toEqual(["Lower", "Upper"]);
+      expect(await names("-match-case:Apple apple")).toEqual(["Lower"]);
+    });
+  });
+
+  describe("regex", () => {
+    it("matches a POSIX regex case-insensitively, match-case: makes it sensitive", async () => {
+      await createNote(v.a, "Ticket", "see JIRA-1234 now");
+      await createNote(v.a, "Lower", "jira-99");
+      await createNote(v.a, "Other", "nothing");
+      expect(await names("/jira-[0-9]+/")).toEqual(["Lower", "Ticket"]);
+      expect(await names("match-case:/JIRA-[0-9]{4}/")).toEqual(["Ticket"]);
+      expect(await names("-/jira/")).toEqual(["Other"]);
+      const hit = (await search(v.a, "/jira-[0-9]{4}/")).hits[0];
+      expect(hit.snippet).toContain("<<JIRA-1234>>");
+      expect(hit.matchCount).toBe(1);
+    });
+
+    it("refuses an invalid or over-long regex with a 400", async () => {
+      await createNote(v.a, "Any", "text");
+      const err = await search(v.a, "/(unclosed/").catch((e) => e);
+      expect(err).toBeInstanceOf(HttpError);
+      expect(err.status).toBe(400);
+      expect(err.message).toMatch(/regular expression/i);
+      const long = await search(v.a, `/${"a".repeat(101)}/`).catch((e) => e);
+      expect(long).toBeInstanceOf(HttpError);
+      expect(long.status).toBe(400);
+      // A regex that matches no note is still validated.
+      expect((await search(v.a, "/a{2,1}/").catch((e) => e)).status).toBe(400);
+    });
+
+    it("stops a slow regex with a 503", async () => {
+      // Back-references make Postgres backtrack; the 5 s statement timeout ends it.
+      await createNote(v.a, "Slow", `${"a".repeat(2001)}z`);
+      const started = Date.now();
+      const err = await search(v.a, String.raw`/(a*)(a*)(a*)\1\2\3z/`).catch((e) => e);
+      expect(err).toBeInstanceOf(HttpError);
+      expect(err.status).toBe(503);
+      expect(err.message).toMatch(/regex/);
+      expect(Date.now() - started).toBeLessThan(15_000);
+    });
+  });
+
+  describe("security", () => {
+    it("treats SQL, tsquery and LIKE syntax in the query as plain text", async () => {
+      await createNote(v.a, "Safe", "100% sure_thing");
+      for (const q of [
+        "'; drop table note; --",
+        "a & b | !c <-> d:*",
+        "file:%",
+        "path:_",
+        "[x'); select 1; --]",
+        "[status:%]",
+        "match-case:'a",
+        "task:(' or 1=1)",
+        "section:\\",
+        "))) OR ((( ",
+        "\u0000\u0001",
+      ]) {
+        await expect(search(v.a, q)).resolves.toBeTruthy();
+      }
+      expect(await names("file:%")).toEqual([]);
+      expect(await names("100")).toEqual(["Safe"]);
+      expect(await db.$count(note)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("vault isolation", () => {
+    it("never returns, suggests or counts another vault's notes", async () => {
+      await createNote(v.b, "Secret", "confidential xylophone");
+      await createNote(v.a, "Mine", "something else");
+      expect((await search(v.a, "xylophone")).hits).toEqual([]);
+      const fuzzy = await search(v.a, "xylophon");
+      expect(fuzzy).toMatchObject({ hits: [], suggestion: null });
+      expect((await search(v.a, "[status]")).hits).toEqual([]);
+      expect((await search(v.b, "xylophone")).hits.map((h) => h.name)).toEqual(["Secret"]);
+    });
+  });
 
   describe("bare #tag (contract R6)", () => {
     it("returns the same notes as tag:", async () => {
@@ -37,6 +351,16 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect(await names("alpha line:(-beta)")).toEqual(["A"]);
       expect(await names("line:(alpha -beta)")).toEqual(["A"]);
       expect(await names("-line:(-beta)")).toEqual(["B"]);
+    });
+  });
+
+  describe("file: and path:", () => {
+    it("file: is accent-insensitive and path: matches folders", async () => {
+      await createNote(v.a, "Projects/Nexus/Café plan", "x");
+      await createNote(v.a, "Archive/Old", "y");
+      expect(await names("file:cafe")).toEqual(["Café plan"]);
+      expect(await names("path:projects/nexus")).toEqual(["Café plan"]);
+      expect(await names("-path:Archive")).toEqual(["Café plan"]);
     });
   });
 });
