@@ -182,6 +182,24 @@ describeDb("MCP endpoint", () => {
     const t = await tool(c, "search_notes", { query: "tag:#project" });
     expect((t.data.results as { path: string }[]).map((r) => r.path)).toEqual(["Projects/Roadmap"]);
 
+    // Snippets, paging, sort and the typo fallback.
+    const hit = (s.data.results as { path: string; snippets: string[]; matchCount: number }[]).find((h) => h.path === "Projects/Roadmap")!;
+    expect(hit.snippets[0]).toContain("<<Roadmap>>");
+    expect(hit.matchCount).toBeGreaterThan(0);
+    expect(s.data).toMatchObject({ hasMore: false, nextOffset: null, suggestion: null, fuzzy: false, terms: ["roadmap"] });
+    const p1 = await tool(c, "search_notes", { query: "roadmap", sort: "name", limit: 1 });
+    expect(p1.data).toMatchObject({ hasMore: true, nextOffset: 1, results: [{ path: "Projects/MCP" }] });
+    expect(p1.text).toContain("offset=1");
+    const p2 = await tool(c, "search_notes", { query: "roadmap", sort: "name", limit: 1, offset: 1 });
+    expect(p2.data).toMatchObject({ hasMore: false, results: [{ path: "Projects/Roadmap" }] });
+    const typo = await tool(c, "search_notes", { query: "roadmpa" });
+    expect(typo.data).toMatchObject({ fuzzy: true, suggestion: "roadmap" });
+    expect(typo.text).toContain("showing results for");
+    expect((await tool(c, "search_notes", { query: "x", sort: "bogus" })).isError).toBe(true);
+    const bad = await tool(c, "search_notes", { query: "/(/" });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toMatch(/regular expression/i);
+
     const r = await tool(c, "read_note", { path: "Projects/Roadmap" });
     expect(r.data).toMatchObject({ path: "Projects/Roadmap", properties: { status: "active" }, tags: ["project/nexus"] });
     expect(r.text).toContain("user data");

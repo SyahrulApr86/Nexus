@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NoteContent, NotePath } from "@/lib/notes";
-import { MAX_QUERY_LENGTH } from "@/lib/search";
+import { MAX_QUERY_LENGTH, MAX_SEARCH_OFFSET, SEARCH_SORTS, type SearchSort } from "@/lib/search";
 import { MCP_LIMITS } from "./format";
 
 /*
@@ -29,8 +29,13 @@ export const SearchNotesInput = z
       .string()
       .max(MAX_QUERY_LENGTH)
       .describe(
-        'Search query. Words match as prefixes and must all appear. Operators: "exact phrase", -exclude, a OR b, ( ) grouping, tag:#name (or #name), path:Folder/Sub, file:name, line:(words on one line).',
+        'Search query. Words must all appear; they match as prefixes, accent-insensitively, by English/Indonesian stem and (3+ letters) inside words. Operators: "exact phrase", -exclude, a OR b, ( ) grouping, tag:#name (or #name), path:Folder/Sub, file:name, content:word (body only), line:(words on one line), section:(words in one heading section), task:text / task-todo:text / task-done:text, [property] / [property:value], match-case:Word, /regex/.',
       ),
+    sort: z
+      .enum(SEARCH_SORTS as unknown as [SearchSort, ...SearchSort[]])
+      .optional()
+      .describe('Order: "relevance" (default), "modified" (newest edit first), "created" (newest first) or "name".'),
+    offset: z.number().int().min(0).max(MAX_SEARCH_OFFSET).optional().describe("Results to skip, for the next page (default 0)."),
     limit: z.number().int().min(1).max(MCP_LIMITS.maxSearchResults).optional().describe("Most results to return (default 20, at most 50)."),
   })
   .strict();

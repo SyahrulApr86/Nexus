@@ -118,17 +118,32 @@ export function buildServer(principal: TokenPrincipal): McpServer {
     {
       title: "Search notes",
       description:
-        "Full-text search of the vault with the app's search syntax. Returns matching notes (id, path, name) and a snippet with matches marked << >>.",
+        "Full-text search of the vault with the app's search syntax. Returns matching notes (id, path, name, updatedAt), up to 3 snippets each with matches marked << >>, matchCount, hasMore for paging (pass offset to continue) and, when nothing or little matched, a suggested corrected query.",
       inputSchema: SearchNotesInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ query, limit }) =>
+    async ({ query, sort, offset, limit }) =>
       guard(async () => {
-        const hits = (await search(vaultId, query)).slice(0, limit ?? MCP_LIMITS.searchResults);
-        const text = hits.length
-          ? hits.map((h) => `- ${h.path} (id ${h.id})${h.snippet ? `\n  ${h.snippet.replace(/\s+/g, " ")}` : ""}`).join("\n")
-          : "No notes match.";
-        return ok(text, { results: hits });
+        const pageSize = limit ?? MCP_LIMITS.searchResults;
+        const r = await search(vaultId, query, { sort, offset, limit: pageSize });
+        const lines = r.hits.map(
+          (h) =>
+            `- ${h.path} (id ${h.id})${h.snippets.map((s) => `\n  ${s.replace(/\s+/g, " ")}`).join("")}`,
+        );
+        const head = r.fuzzy && r.suggestion ? [`No exact matches; showing results for "${r.suggestion}".`] : [];
+        const tail = [
+          ...(!r.fuzzy && r.suggestion ? [`Did you mean "${r.suggestion}"?`] : []),
+          ...(r.hasMore ? [`More results: call search_notes again with offset=${(offset ?? 0) + r.hits.length}.`] : []),
+        ];
+        const text = [...head, ...(lines.length ? lines : ["No notes match."]), ...tail].join("\n");
+        return ok(text, {
+          results: r.hits,
+          hasMore: r.hasMore,
+          nextOffset: r.hasMore ? (offset ?? 0) + r.hits.length : null,
+          suggestion: r.suggestion,
+          fuzzy: r.fuzzy,
+          terms: r.terms,
+        });
       }),
   );
 
