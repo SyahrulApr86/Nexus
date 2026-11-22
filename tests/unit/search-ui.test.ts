@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { parseSnippet, Snippet } from "@/components/workspace/search/snippet";
+import { markedWords, parseSnippet, Snippet } from "@/components/workspace/search/snippet";
 import { clearHistory, HISTORY_MAX, pushHistory, readHistory, removeHistory, type KV } from "@/components/workspace/search/history";
-import { folderQuery, insertOperator, OPERATORS } from "@/components/workspace/search/operators";
+import { folderQuery, folderScope, inFolder, insertOperator, OPERATORS } from "@/components/workspace/search/operators";
 import { normalizeSearch, plainTerms } from "@/components/workspace/api";
 
 /* Search view helpers: snippet marks, recent-search history, operators and the API answer shape. */
@@ -31,6 +31,24 @@ describe("parseSnippet", () => {
     expect(html).toContain("&lt;img src=x");
     expect(html).toContain("<mark");
     expect(html).toMatch(/<mark[^>]*>&lt;script&gt;alert\(1\)&lt;\/script<\/mark>/);
+  });
+  it("leaves << and >> in the note text (C++, heredocs) unmarked", () => {
+    expect(parseSnippet("cout << x; <<match>> y >> z")).toEqual([
+      { text: "cout << x; ", mark: false },
+      { text: "match", mark: true },
+      { text: " y >> z", mark: false },
+    ]);
+  });
+  it("reads control-character delimiters when the engine sends them", () => {
+    expect(parseSnippet("a << b \u0002hit\u0003 c >> d")).toEqual([
+      { text: "a << b ", mark: false },
+      { text: "hit", mark: true },
+      { text: " c >> d", mark: false },
+    ]);
+  });
+  it("collects the marked words of a hit", () => {
+    expect(markedWords(["<<Running>> late", "we <<ran>> and <<running>>"])).toEqual(["running", "ran"]);
+    expect(markedWords([])).toEqual([]);
   });
 });
 
@@ -107,6 +125,24 @@ describe("operators", () => {
   it("builds a folder query", () => {
     expect(folderQuery("Projects/Q1 plans")).toBe('path:"Projects/Q1 plans/" ');
   });
+  it("scopes a folder query to that folder only", () => {
+    const q = `${folderQuery("Projects")}harbour`;
+    expect(folderScope(q)).toBe("Projects");
+    const paths = ["Projects/a", "Projects/sub/b", "Archive/Projects/c", "Old Projects/d", "MyProjects/e", "projects/f", "Projects"];
+    expect(paths.filter((p) => inFolder(p, "Projects"))).toEqual(["Projects/a", "Projects/sub/b"]);
+    // Only the shape folderQuery writes: not negated, not unquoted, not without the slash, not in a group.
+    expect(folderScope('-path:"Projects/" x')).toBeNull();
+    expect(folderScope("path:Projects/ x")).toBeNull();
+    expect(folderScope('path:"Projects" x')).toBeNull();
+    expect(folderScope('(path:"Projects/" OR x)')).toBeNull();
+    expect(folderScope("harbour")).toBeNull();
+  });
+  it("scopes a folder whose name has a quote", () => {
+    const q = folderQuery('Say "hi" notes');
+    expect(q).not.toContain('hi"/');
+    expect(q).toBe('path:" notes" ');
+    expect(folderScope(`${q}word`)).toBe('Say "hi" notes');
+  });
 });
 
 describe("normalizeSearch", () => {
@@ -135,5 +171,19 @@ describe("normalizeSearch", () => {
   });
   it("plainTerms skips operators", () => {
     expect(plainTerms('line:(x y) -"no" Café')).toEqual(["café"]);
+  });
+  it("plainTerms keeps quoted operator values and excluded groups out", () => {
+    expect(plainTerms('line:"brown fox" x')).toEqual(["x"]);
+    expect(plainTerms('[status:"two words"] foo')).toEqual(["foo"]);
+    expect(plainTerms("-(alpha beta) gamma")).toEqual(["gamma"]);
+    expect(plainTerms('path:"My notes/" bar')).toEqual(["bar"]);
+    expect(plainTerms("line:-(a b) task:(c d) [p:(e OR f)] /g h/ keep")).toEqual(["keep"]);
+    expect(plainTerms("(one OR two) -(three (four)) five")).toEqual(["one", "two", "five"]);
+    expect(plainTerms('"open phrase')).toEqual(["open phrase"]);
+  });
+  it("keeps the engine's terms as they are, [] included", () => {
+    expect(normalizeSearch({ hits: [], terms: [] }, 'path:"My notes/" bar').terms).toEqual([]);
+    expect(normalizeSearch({ hits: [], terms: ["run"] }, "running").terms).toEqual(["run"]);
+    expect(normalizeSearch({ hits: [] }, "bar").terms).toEqual(["bar"]);
   });
 });

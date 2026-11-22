@@ -15,8 +15,12 @@ let pending: { noteId: string; terms: string[]; at: number } | null = null;
 const listeners = new Set<() => void>();
 
 export function queueJump(noteId: string, terms: readonly string[]) {
-  const t = terms.map((x) => x.trim()).filter(Boolean);
-  if (!t.length) return;
+  const t = [...new Set(terms.map((x) => x.trim()).filter(Boolean))];
+  if (!t.length) {
+    // Nothing to jump to, and an older jump to this or another note must not fire instead.
+    pending = null;
+    return;
+  }
   pending = { noteId, terms: t, at: Date.now() };
   for (const fn of listeners) fn();
 }

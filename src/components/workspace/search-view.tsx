@@ -5,15 +5,18 @@ import { CircleHelp, History, Search, X } from "lucide-react";
 import { api, getActiveVault, type SearchResult, type SearchSort } from "./api";
 import { shallowEqual, useWorkspaceActions, useWorkspaceSelector } from "./store";
 import { Bar, CLEAR_BUTTON, nf, useShown } from "./ui";
-import { Snippet } from "./search/snippet";
+import { markedWords, Snippet } from "./search/snippet";
 import { clearHistory, pushHistory, readHistory, removeHistory } from "./search/history";
-import { insertOperator, OPERATORS } from "./search/operators";
+import { folderScope, inFolder, insertOperator, OPERATORS } from "./search/operators";
 import { queueJump } from "./search/jump";
+import { collect, PAGE } from "./search/paging";
 
-/** `tag` is set when the whole query is one #tag, for the empty-result copy. */
-type Result = SearchResult & { query: string; tag: string | null; sort: SearchSort };
-
-const PAGE = 50;
+/**
+ * `tag` is set when the whole query is one #tag, for the empty-result copy. `folder`: the folder
+ * the hits are limited to (folderScope). `fetched`: the engine offset reached, which can be more
+ * than the hits shown when the folder filter dropped some.
+ */
+type Result = SearchResult & { query: string; tag: string | null; sort: SearchSort; folder: string | null; fetched: number };
 const SORTS: { value: SearchSort; label: string }[] = [
   { value: "relevance", label: "Relevance" },
   { value: "modified", label: "Modified" },
@@ -47,9 +50,12 @@ export function SearchView() {
   const [rootRef, shown] = useShown<HTMLDivElement>();
   // The request last answered, so showing the view again does not search again for nothing.
   const done = useRef("");
-  // How many hits are on screen: a background refresh fetches as many, so "Load more" pages stay.
+  // How far the engine has been paged for this query and sort: a background refresh fetches as
+  // many again, so "Load more" pages stay. A new query or sort starts over at one page.
   const loaded = useRef(0);
-  const want = `${q.trim()}\u0000${sort}\u0000${w.version}\u0000${attempt}`;
+  const loadedFor = useRef("");
+  const subject = `${q.trim()}\u0000${sort}`;
+  const want = `${subject}\u0000${w.version}\u0000${attempt}`;
 
   useEffect(() => {
     const query = q.trim();
@@ -58,20 +64,30 @@ export function SearchView() {
       setStatus("idle");
       done.current = "";
       loaded.current = 0;
+      loadedFor.current = "";
       return;
     }
     // Hidden (collapsed sidebar, closed drawer): search once the view is on screen again.
     if (!shown || done.current === want) return;
+    if (loadedFor.current !== subject) {
+      loadedFor.current = subject;
+      loaded.current = 0;
+    }
     let live = true;
     const t = setTimeout(async () => {
       setStatus("loading");
       try {
         const tag = /^#[^\s#]+$/.test(query) ? query.slice(1) : null;
-        const limit = Math.min(100, Math.max(PAGE, loaded.current));
-        const r: Result = { ...(await api.search(query, { sort, limit })), query, tag, sort };
+        const folder = folderScope(query);
+        const c = await collect(api.search, query, {
+          sort,
+          count: Math.max(PAGE, loaded.current),
+          keep: folder === null ? undefined : (h) => inFolder(h.path, folder),
+        });
+        const r: Result = { ...c.first, hits: c.hits, hasMore: c.hasMore, query, tag, sort, folder, fetched: c.next };
         if (live) {
           done.current = want;
-          loaded.current = r.hits.length;
+          loaded.current = r.fetched;
           // A background refresh after an autosave usually returns the same hits: keep the old object.
           setResult((prev) => (same(prev, r) ? prev : r));
           setStatus("idle");
@@ -97,13 +113,18 @@ export function SearchView() {
     const base = result;
     setMore("loading");
     try {
-      const page = await api.search(base.query, { sort: base.sort, offset: base.hits.length, limit: PAGE });
+      const { folder } = base;
+      const page = await collect(api.search, base.query, {
+        sort: base.sort,
+        offset: base.fetched,
+        count: PAGE,
+        keep: folder === null ? undefined : (h) => inFolder(h.path, folder),
+        seen: new Set(base.hits.map((h) => h.id)),
+      });
       setResult((prev) => {
         if (prev !== base) return prev; // the query changed meanwhile
-        const seen = new Set(prev.hits.map((h) => h.id));
-        const hits = [...prev.hits, ...page.hits.filter((h) => !seen.has(h.id))];
-        loaded.current = hits.length;
-        return { ...prev, hits, hasMore: page.hasMore };
+        loaded.current = page.next;
+        return { ...prev, hits: [...prev.hits, ...page.hits], hasMore: page.hasMore, fetched: page.next };
       });
       setMore("idle");
     } catch {
@@ -377,7 +398,8 @@ export function SearchView() {
                 data-hit
                 onClick={(e) => {
                   remember();
-                  queueJump(h.id, result.terms);
+                  // The engine's own marks too: a stemmed or typo-tolerant hit has no literal query word.
+                  queueJump(h.id, [...result.terms, ...markedWords(h.snippets)]);
                   actions.open(h.id, e.ctrlKey || e.metaKey ? "tab" : "current");
                 }}
                 className="block w-full rounded-md px-2 py-2.5 text-left transition-colors hover:bg-hover"

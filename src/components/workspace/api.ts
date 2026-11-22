@@ -228,30 +228,80 @@ export function normalizeSearch(data: unknown, q: string): SearchResult {
     hasMore: !!r.hasMore,
     suggestion: r.suggestion || null,
     fuzzy: !!r.fuzzy,
-    terms: Array.isArray(r.terms) && r.terms.length ? r.terms : plainTerms(q),
+    // The engine's terms as they are: [] means the query has no positive text terms.
+    terms: Array.isArray(r.terms) ? r.terms : plainTerms(q),
   };
 }
 
-/** Plain words and quoted phrases of a query: no operators, exclusions, tags, OR or brackets. */
+/**
+ * Plain words and quoted phrases of a query: no operators (with their quoted or bracketed values),
+ * properties, regexes, exclusions, tags or OR, and nothing inside an excluded or operator group.
+ * Only the answer of an older server, which sends no terms, needs this.
+ */
 export function plainTerms(q: string): string[] {
   const out: string[] = [];
-  let skip = false; // inside an operator's group, like line:(a b)
-  for (const m of q.matchAll(/(-?)"([^"]+)"|(\S+)/g)) {
-    if (skip) {
-      if (m[0].includes(")")) skip = false;
+  // One entry per open bracket: true when its contents are skipped (-(…) or op:(…)).
+  const groups: boolean[] = [];
+  const n = q.length;
+  const space = (c: string | undefined) => c !== undefined && /\s/.test(c);
+  /** Index after the `"…"` that starts at `i` (an unclosed quote runs to the end). */
+  const afterQuote = (i: number) => {
+    const close = q.indexOf('"', i + 1);
+    return close === -1 ? n : close + 1;
+  };
+  let i = 0;
+  while (i < n) {
+    if (space(q[i])) {
+      i++;
       continue;
     }
-    if (m[3]?.includes(":(") && !m[3].includes(")")) {
-      skip = true;
+    if (q[i] === ")") {
+      groups.pop();
+      i++;
       continue;
     }
-    if (m[2] !== undefined) {
-      if (!m[1]) out.push(m[2].toLowerCase());
-      continue;
+    let neg = false;
+    while (q[i] === "-") {
+      neg = true;
+      i++;
     }
-    const w = m[3].replace(/^\(+|\)+$/g, "");
-    if (!w || w === "OR" || /^[-#[/]/.test(w) || w.includes(":")) continue;
-    out.push(w.toLowerCase());
+    if (i >= n) break;
+    const skip = neg || groups.some(Boolean);
+    const c = q[i];
+    if (c === "(") {
+      groups.push(skip);
+      i++;
+    } else if (c === '"') {
+      const close = q.indexOf('"', i + 1);
+      const phrase = q.slice(i + 1, close === -1 ? n : close).trim();
+      if (!skip && phrase) out.push(phrase.toLowerCase());
+      i = close === -1 ? n : close + 1;
+    } else if (c === "[") {
+      // [prop], [prop:value], [prop:"two words"], [prop:(a OR b)]: up to the closing bracket.
+      let j = i + 1;
+      while (j < n && q[j] !== "]") j = q[j] === '"' ? afterQuote(j) : j + 1;
+      i = j + 1;
+    } else if (c === "/") {
+      // /regex/, spaces included.
+      const close = q.indexOf("/", i + 1);
+      i = close === -1 ? n : close + 1;
+    } else {
+      let j = i;
+      while (j < n && !space(q[j]) && q[j] !== "(" && q[j] !== ")" && q[j] !== '"') j++;
+      const word = q.slice(i, j);
+      i = j;
+      if (/:-*$/.test(word)) {
+        // An operator whose value is quoted or a group: line:"a b", line:-(a b).
+        if (q[j] === '"') i = afterQuote(j);
+        else if (q[j] === "(") {
+          groups.push(true);
+          i = j + 1;
+        }
+        continue;
+      }
+      if (skip || !word || word.toLowerCase() === "or" || word.startsWith("#") || word.includes(":")) continue;
+      out.push(word.toLowerCase());
+    }
   }
   return [...new Set(out)];
 }
