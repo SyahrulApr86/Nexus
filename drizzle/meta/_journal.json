@@ -71,6 +71,13 @@
       "when": 1796578947519,
       "tag": "0009_search_vault_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796582690081,
+      "tag": "0010_live_vault_change",
+      "breakpoints": true
     }
   ]
 }
