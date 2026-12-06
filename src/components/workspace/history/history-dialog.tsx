@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { ApiError } from "../api";
 import { useWorkspaceActions } from "../store";
 import { Bar, IconButton, Modal } from "../ui";
 import { historyApi, type NoteNow, type Revision, type RevisionSummary } from "./api";
-import { expandGap, rowsOf, sideBySide, stats, type Row, type Segment, type SideRow } from "./diff";
+import { expandGap, rowsOf, stats } from "./diff";
+import { blocksOf, Rows, useWide, type Block, type ViewMode } from "./diff-view";
 
 /*
  * Version history: the note's saved versions on the left, the changes from the chosen one to the
@@ -48,7 +49,6 @@ const sizeOf = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 102
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : "That didn’t work. Try again.");
 
 const VIEW_KEY = "nexus:history-view";
-type ViewMode = "split" | "inline";
 const readView = (): ViewMode => {
   try {
     return window.localStorage.getItem(VIEW_KEY) === "inline" ? "inline" : "split";
@@ -56,31 +56,6 @@ const readView = (): ViewMode => {
     return "split";
   }
 };
-
-/** Two columns need the room: below 768px the diff is always inline. */
-const WIDE = "(min-width: 768px)";
-const subscribeWide = (fn: () => void) => {
-  const m = window.matchMedia(WIDE);
-  m.addEventListener("change", fn);
-  return () => m.removeEventListener("change", fn);
-};
-const useWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
-
-type Block = { kind: "rows"; rows: Row[] } | { kind: "hunk"; index: number; rows: Row[] };
-
-/** Rows grouped so each change can be one focusable block. */
-function blocksOf(rows: Row[]): Block[] {
-  const out: Block[] = [];
-  for (const r of rows) {
-    const last = out[out.length - 1];
-    if (r.kind === "del" || r.kind === "add") {
-      if (last?.kind === "hunk" && last.index === r.hunk) last.rows.push(r);
-      else out.push({ kind: "hunk", index: r.hunk, rows: [r] });
-    } else if (last?.kind === "rows") last.rows.push(r);
-    else out.push({ kind: "rows", rows: [r] });
-  }
-  return out;
-}
 
 function HistoryDialog({ note, onClose }: { note: Target; onClose: () => void }) {
   const actions = useWorkspaceActions();
@@ -472,136 +447,3 @@ function hunkLabel(b: Extract<Block, { kind: "hunk" }>, total: number) {
   return `Change ${b.index + 1} of ${total}: ${parts.join(", ")}`;
 }
 
-/* ------------------------------------------------------------------ */
-/* Rows                                                                */
-/* ------------------------------------------------------------------ */
-
-function Rows({ rows, view, onExpand }: { rows: Row[]; view: ViewMode; onExpand?: (from: number) => void }) {
-  if (view === "split") {
-    return (
-      <div className="diff-split">
-        {sideBySide(rows).map((r, i) => (
-          <SplitRow key={i} row={r} onExpand={onExpand} />
-        ))}
-      </div>
-    );
-  }
-  return (
-    <div className="diff-inline">
-      {rows.map((r, i) =>
-        r.kind === "gap" ? (
-          <Gap key={i} row={r} onExpand={onExpand} />
-        ) : r.kind === "same" ? (
-          <div key={i} className="diff-row">
-            <Num n={r.oldNo} />
-            <Num n={r.newNo} />
-            <span className="diff-sign" aria-hidden="true" />
-            <Text>{r.text}</Text>
-          </div>
-        ) : (
-          <div key={i} className={`diff-row ${r.kind === "del" ? "diff-del" : "diff-add"}`}>
-            <Num n={r.kind === "del" ? r.oldNo : null} />
-            <Num n={r.kind === "add" ? r.newNo : null} />
-            <Sign kind={r.kind} />
-            <Text>
-              <Segments kind={r.kind} segments={r.segments} />
-            </Text>
-          </div>
-        ),
-      )}
-    </div>
-  );
-}
-
-function SplitRow({ row, onExpand }: { row: SideRow; onExpand?: (from: number) => void }) {
-  if (row.kind === "gap") return <Gap row={row} onExpand={onExpand} />;
-  if (row.kind === "same")
-    return (
-      <div className="diff-pair">
-        <div className="diff-row">
-          <Num n={row.oldNo} />
-          <span className="diff-sign" aria-hidden="true" />
-          <Text>{row.text}</Text>
-        </div>
-        <div className="diff-row">
-          <Num n={row.newNo} />
-          <span className="diff-sign" aria-hidden="true" />
-          <Text>{row.text}</Text>
-        </div>
-      </div>
-    );
-  return (
-    <div className="diff-pair">
-      {row.left ? (
-        <div className="diff-row diff-del">
-          <Num n={row.left.oldNo} />
-          <Sign kind="del" />
-          <Text>
-            <Segments kind="del" segments={row.left.segments} />
-          </Text>
-        </div>
-      ) : (
-        <div className="diff-row diff-none" aria-hidden="true" />
-      )}
-      {row.right ? (
-        <div className="diff-row diff-add">
-          <Num n={row.right.newNo} />
-          <Sign kind="add" />
-          <Text>
-            <Segments kind="add" segments={row.right.segments} />
-          </Text>
-        </div>
-      ) : (
-        <div className="diff-row diff-none" aria-hidden="true" />
-      )}
-    </div>
-  );
-}
-
-function Gap({ row, onExpand }: { row: Extract<Row, { kind: "gap" }>; onExpand?: (from: number) => void }) {
-  return (
-    <div className="diff-gap">
-      <button type="button" onClick={() => onExpand?.(row.from)} className="rounded-sm font-medium text-accent-ink hover:underline">
-        Show {row.count} unchanged {row.count === 1 ? "line" : "lines"}
-      </button>
-    </div>
-  );
-}
-
-const Num = ({ n }: { n: number | null }) => (
-  <span className="diff-num tabular" aria-hidden="true">
-    {n ?? ""}
-  </span>
-);
-
-const Sign = ({ kind }: { kind: "del" | "add" }) => (
-  <span className="diff-sign">
-    <span aria-hidden="true">{kind === "del" ? "−" : "+"}</span>
-    <span className="sr-only">{kind === "del" ? "Removed: " : "Added: "}</span>
-  </span>
-);
-
-const Text = ({ children }: { children: ReactNode }) => (
-  <span className="diff-text" translate="no">
-    {children}
-  </span>
-);
-
-function Segments({ kind, segments }: { kind: "del" | "add"; segments: Segment[] }) {
-  // A wholly changed line needs no word marks: the row's own tone says it.
-  if (segments.length === 1 && segments[0].changed) return <>{segments[0].text || "​"}</>;
-  const Mark = kind === "del" ? "del" : "ins";
-  return (
-    <>
-      {segments.map((s, i) =>
-        s.changed ? (
-          <Mark key={i} className="diff-word">
-            {s.text}
-          </Mark>
-        ) : (
-          <span key={i}>{s.text}</span>
-        ),
-      )}
-    </>
-  );
-}
