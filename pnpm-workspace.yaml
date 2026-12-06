@@ -19,3 +19,7 @@ trustPolicyExclude:
   # Reviewed 2026-11: a 3.x maintenance release published by hand on 2025-04-21 by the same
   # maintainer (jounqin) who publishes the 4.x line with provenance. Dev-only (eslint-config-next).
   - eslint-import-resolver-typescript@3.10.1
+
+# Security floors for transitive dependencies (pnpm audit, high): mermaid's dompurify.
+overrides:
+  dompurify: '>=3.5.0'
