@@ -13,7 +13,7 @@ import { newCanvas } from "./canvas/create";
 /* attachments-ui: attachments listed with the notes */
 import type { AttachmentKind } from "@/lib/markdown/attachments";
 import { useAttachments } from "./attachments/context";
-import { AttachmentIcon, attachmentMenu } from "./attachments/explorer";
+import { ATTACHMENT_DRAG, AttachmentIcon, attachmentMenu, movedInto } from "./attachments/explorer";
 import { ATTACHMENT_ROW, attachmentKind, attachmentRowPath, attachmentTreeRows, embedLink, filesOf, isAttachmentRow } from "./attachments/model";
 /* end attachments-ui */
 
@@ -277,30 +277,41 @@ export function FileExplorer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, w.tree.notes]);
 
-  const moveItems = (n: TreeNote): MenuItem[] => {
-    const here = dirOf(n.path);
+  /** Every folder (and the root) as menu items; `here` is checked and disabled. */
+  const folderItems = (here: string, pick: (folder: string) => void): MenuItem[] => {
     const folders = [...w.tree.folders].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     return [{ path: "", label: "Vault root" }, ...folders.map((f) => ({ path: f, label: f }))].map((f) => ({
       label: f.label,
       checked: f.path === here,
       disabled: f.path === here,
-      onSelect: () => {
-        // Open the destination first so the moved row stays mounted and can take focus back.
-        const parts = f.path ? f.path.split("/") : [];
-        if (parts.length)
-          actions.setExpanded((s) => {
-            parts.forEach((_, i) => s.add(parts.slice(0, i + 1).join("/")));
-            return s;
-          });
-        pendingFocus.current = { id: n.id, folder: f.path, until: Date.now() + 10000 };
-        actions.moveNote(n.id, f.path);
-      },
+      onSelect: () => pick(f.path),
     }));
   };
 
+  const moveItems = (n: TreeNote): MenuItem[] =>
+    folderItems(dirOf(n.path), (folder) => {
+      // Open the destination first so the moved row stays mounted and can take focus back.
+      const parts = folder ? folder.split("/") : [];
+      if (parts.length)
+        actions.setExpanded((s) => {
+          parts.forEach((_, i) => s.add(parts.slice(0, i + 1).join("/")));
+          return s;
+        });
+      pendingFocus.current = { id: n.id, folder, until: Date.now() + 10000 };
+      actions.moveNote(n.id, folder);
+    });
+
   const itemsFor = (row: Row): { label: string; items: MenuItem[] } => {
     /* attachments-ui */
-    if (row.kind === "note" && isAttachmentRow(row.note.id) && att) return attachmentMenu(att, attachmentRowPath(row.note.id));
+    if (row.kind === "note" && isAttachmentRow(row.note.id) && att) {
+      const path = attachmentRowPath(row.note.id);
+      return attachmentMenu(att, path, () => {
+        const el = rowEl(row.key);
+        if (!el) return;
+        setMenuItems({ label: `Move ${row.note.name} to`, items: folderItems(dirOf(path), (f) => void att.rename(path, movedInto(path, f))) });
+        menu.openBelow(el);
+      });
+    }
     if (row.kind === "dir")
       return {
         label: `Folder ${row.name}`,
@@ -373,12 +384,13 @@ export function FileExplorer() {
       else if (row.parent) focusRow(row.parent);
       return;
     }
-    /* attachments-ui: open or delete an attachment; it has no rename */
+    /* attachments-ui: open, rename or delete an attachment */
     if (row.kind === "note" && isAttachmentRow(row.note.id) && (k === "Enter" || k === " " || k === "F2" || k === "Delete")) {
       e.preventDefault();
       const path = attachmentRowPath(row.note.id);
       if (k === "Delete") void att?.remove(path);
-      else if (k !== "F2") att?.open(path, e.ctrlKey || e.metaKey ? "tab" : "current");
+      else if (k === "F2") void att?.rename(path);
+      else att?.open(path, e.ctrlKey || e.metaKey ? "tab" : "current");
       return;
     }
     /* end attachments-ui */
@@ -428,7 +440,7 @@ export function FileExplorer() {
       /* attachments-ui: files from the device upload into the folder under the pointer */
       const fileDrop = !!att && e.dataTransfer.types.includes("Files");
       if (fileDrop) e.dataTransfer.dropEffect = "copy";
-      if (!e.dataTransfer.types.includes("application/x-nexus-note") && !fileDrop) return;
+      if (!e.dataTransfer.types.includes("application/x-nexus-note") && !e.dataTransfer.types.includes(ATTACHMENT_DRAG) && !fileDrop) return;
       e.preventDefault();
       setDropTarget(folderAt(e.target));
     },
@@ -444,6 +456,12 @@ export function FileExplorer() {
         const folder = folderAt(e.target);
         if (folder) actions.setExpanded((s) => s.add(folder));
         void att!.uploadMany(files, folder);
+        return;
+      }
+      const attPath = att ? e.dataTransfer.getData(ATTACHMENT_DRAG) : "";
+      if (attPath) {
+        const folder = folderAt(e.target);
+        if (dirOf(attPath) !== folder) void att!.rename(attPath, movedInto(attPath, folder));
         return;
       }
       /* end attachments-ui */
@@ -553,10 +571,12 @@ export function FileExplorer() {
             }}
             onDragStart={(e) => {
               const hit = rowAt(e.target);
-              /* attachments-ui: an attachment is not moved; dragged into a note it drops its embed link */
+              /* attachments-ui: dropped on a folder it moves there; dragged into a note it drops its embed link */
               if (hit?.row.kind === "note" && isAttachmentRow(hit.row.note.id)) {
-                e.dataTransfer.setData("text/plain", embedLink(attachmentRowPath(hit.row.note.id)));
-                e.dataTransfer.effectAllowed = "copy";
+                const path = attachmentRowPath(hit.row.note.id);
+                e.dataTransfer.setData("text/plain", embedLink(path, att?.settings.linkFormat));
+                e.dataTransfer.setData(ATTACHMENT_DRAG, path);
+                e.dataTransfer.effectAllowed = "copyMove";
                 return;
               }
               if (hit?.row.kind === "note") e.dataTransfer.setData("application/x-nexus-note", hit.row.note.id);

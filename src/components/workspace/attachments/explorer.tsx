@@ -18,14 +18,27 @@ export function AttachmentIcon({ kind }: { kind: AttachmentKind }) {
   );
 }
 
-/** The context menu of an attachment row. There is no rename: the API cannot rename a file. */
-export function attachmentMenu(att: AttachmentsValue, path: string): { label: string; items: MenuItem[] } {
+/** Drag data of an attachment row: dropped on a folder row it moves the file there. */
+export const ATTACHMENT_DRAG = "application/x-nexus-attachment";
+
+/** "Assets/photo.png" moved into `folder` ("" = vault root). */
+export function movedInto(path: string, folder: string) {
+  return folder ? `${folder}/${baseName(path)}` : baseName(path);
+}
+
+/**
+ * The context menu of an attachment row. `moveMenu` opens the folder picker (the explorer owns
+ * it, as for notes).
+ */
+export function attachmentMenu(att: AttachmentsValue, path: string, moveMenu?: () => void): { label: string; items: MenuItem[] } {
   return {
     label: `Attachment ${baseName(path)}`,
     items: [
       { label: "Open in new tab", onSelect: () => att.open(path, "tab") },
       { label: "Open to the right", onSelect: () => att.open(path, "split") },
       "separator",
+      { label: "Rename…", shortcut: "F2", onSelect: () => void att.rename(path) },
+      ...(moveMenu ? [{ label: "Move to…", onSelect: moveMenu }] : []),
       { label: "Copy embed link", onSelect: () => att.copyEmbed(path) },
       "separator",
       { label: "Delete", danger: true, onSelect: () => void att.remove(path) },

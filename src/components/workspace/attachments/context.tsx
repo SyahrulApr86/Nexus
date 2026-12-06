@@ -26,6 +26,10 @@ export type AttachmentsValue = {
   refresh: () => Promise<void>;
   /** Upload one file into `folder`. Never throws; a failure is returned (and not toasted). */
   upload: (file: File, folder: string) => Promise<UploadResult>;
+  /** Download an image from a web link into `folder` (server side). Never throws. */
+  importUrl: (url: string, folder: string) => Promise<UploadResult>;
+  /** Rename or move an attachment; links to it are updated. Asks for the name when `to` is omitted. */
+  rename: (path: string, to?: string) => Promise<boolean>;
   /** Upload several files in order, toasting failures; resolves with the ones that worked. */
   uploadMany: (files: File[], folder: string) => Promise<AttachmentItem[]>;
   /** Ask, then delete. Resolves true when the file is gone. */
@@ -33,6 +37,8 @@ export type AttachmentsValue = {
   copyEmbed: (path: string) => void;
   open: (path: string, target?: OpenTarget) => void;
   notify: (message: string, error?: boolean) => void;
+  /** A toast with one action. */
+  offer: (message: string, action: { label: string; run: () => void }) => void;
 };
 
 const noLookup: AttachmentLookup = () => null;
@@ -125,6 +131,56 @@ export function AttachmentsProvider({ children }: { children: ReactNode }) {
     [actions, refresh],
   );
 
+  const importUrl = useCallback(
+    async (url: string, folder: string): Promise<UploadResult> => {
+      try {
+        const info = await attachmentsApi.importUrl(url, folder);
+        const item: AttachmentItem = { ...info, createdAt: info.createdAt ?? new Date().toISOString() };
+        setItems((list) => [...list.filter((x) => x.path !== item.path), item]);
+        void refresh();
+        void actions.refreshTree().catch(() => {});
+        return { ok: true, item };
+      } catch (e) {
+        return { ok: false, message: messageOf(e) };
+      }
+    },
+    [actions, refresh],
+  );
+
+  const rename = useCallback(
+    async (path: string, to?: string) => {
+      const name = baseName(path);
+      const target =
+        to ??
+        (await dialog.prompt({
+          title: `Rename ${name}`,
+          label: "Name or path",
+          value: path,
+          confirm: "Rename",
+          hint: "Links to this file are updated everywhere. The extension stays.",
+        }));
+      if (!target || target.trim() === path) return false;
+      try {
+        const res = await actions.rewritingLinks(
+          () => attachmentsApi.rename(path, target.trim()),
+          (r) => new Map([[path, r.path]]),
+        );
+        setItems((list) => list.map((x) => (x.path === path ? { ...x, path: res.path } : x)));
+        void refresh();
+        actions.notify(
+          res.updatedLinks
+            ? `Renamed. Updated links in ${res.updatedLinks} ${res.updatedLinks === 1 ? "note" : "notes"}`
+            : `Renamed to ${baseName(res.path)}`,
+        );
+        return true;
+      } catch (e) {
+        actions.notify(messageOf(e), { tone: "error" });
+        return false;
+      }
+    },
+    [actions, dialog, refresh],
+  );
+
   const uploadMany = useCallback(
     async (files: File[], folder: string) => {
       const done: AttachmentItem[] = [];
@@ -168,11 +224,11 @@ export function AttachmentsProvider({ children }: { children: ReactNode }) {
 
   const copyEmbed = useCallback(
     (path: string) => {
-      const text = embedLink(path);
+      const text = embedLink(path, settings.linkFormat);
       const done = () => actions.notify("Embed link copied");
       if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => actions.notify("Couldn’t copy the link", { tone: "error" }));
     },
-    [actions],
+    [actions, settings.linkFormat],
   );
 
   const open = useCallback(
@@ -185,9 +241,14 @@ export function AttachmentsProvider({ children }: { children: ReactNode }) {
     [actions],
   );
 
+  const offer = useCallback(
+    (message: string, action: { label: string; run: () => void }) => void actions.notify(message, { action }),
+    [actions],
+  );
+
   const value = useMemo<AttachmentsValue>(
-    () => ({ items, status, lookup, settings, setSettings, refresh, upload, uploadMany, remove, copyEmbed, open, notify }),
-    [items, status, lookup, settings, setSettings, refresh, upload, uploadMany, remove, copyEmbed, open, notify],
+    () => ({ items, status, lookup, settings, setSettings, refresh, upload, importUrl, rename, uploadMany, remove, copyEmbed, open, notify, offer }),
+    [items, status, lookup, settings, setSettings, refresh, upload, importUrl, rename, uploadMany, remove, copyEmbed, open, notify, offer],
   );
   return <Ctx value={value}>{children}</Ctx>;
 }

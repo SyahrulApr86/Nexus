@@ -7,7 +7,7 @@
  */
 import { StateEffect, StateField, type EditorState, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
-import { embedInsert, embedLink, uploadingLabel } from "./model";
+import { embedInsert, embedLink, uploadingLabel, type LinkFormat } from "./model";
 
 export type Placeholder = { id: number; pos: number; name: string };
 
@@ -73,14 +73,32 @@ export function placeholders(state: EditorState): Placeholder[] {
  * its own line after the closing fence instead, so the frontmatter never breaks. Null when the
  * placeholder is gone.
  */
-export function finishUpload(state: EditorState, id: number, path: string | null, insertedBefore: number, frontmatterEnd = 0) {
+export type FinishOptions = {
+  /** Wikilink or Markdown embed (Settings → Files and links). */
+  format?: LinkFormat;
+  /** Put the embed exactly where the placeholder stands (an image inside pasted text). */
+  inline?: boolean;
+  /** Text to insert instead when the upload failed (a pasted web image keeps its link). */
+  fallback?: string;
+};
+
+export function finishUpload(
+  state: EditorState,
+  id: number,
+  path: string | null,
+  insertedBefore: number,
+  frontmatterEnd = 0,
+  opts: FinishOptions = {},
+) {
   const p = placeholders(state).find((x) => x.id === id);
   if (!p) return null;
   const effects = removePlaceholder.of(id);
-  if (path === null) return { effects };
+  if (path === null)
+    return opts.fallback ? { changes: { from: p.pos, insert: opts.fallback }, effects, userEvent: "input.upload" } : { effects };
   if (frontmatterEnd > 0 && p.pos <= frontmatterEnd)
-    return { changes: { from: frontmatterEnd, insert: `\n${embedLink(path)}` }, effects, userEvent: "input.upload" };
+    return { changes: { from: frontmatterEnd, insert: `\n${embedLink(path, opts.format)}` }, effects, userEvent: "input.upload" };
+  if (opts.inline) return { changes: { from: p.pos, insert: embedLink(path, opts.format) }, effects, userEvent: "input.upload" };
   const line = state.doc.lineAt(p.pos);
-  const insert = embedInsert(path, insertedBefore, { lineStart: p.pos === line.from, restOfLine: line.text.slice(p.pos - line.from) });
+  const insert = embedInsert(path, insertedBefore, { lineStart: p.pos === line.from, restOfLine: line.text.slice(p.pos - line.from) }, opts.format);
   return { changes: { from: p.pos, insert }, effects, userEvent: "input.upload" };
 }

@@ -27,8 +27,13 @@ import { frontmatterEnd } from "@/components/workspace/live-preview";
 
 describe("attachment settings", () => {
   it("defaults to an Attachments folder, shown in the explorer", () => {
-    expect(parseSettings(null)).toEqual({ location: "folder", folder: "Attachments", show: true });
-    expect(parseSettings({ location: "elsewhere", folder: 3, show: "yes" })).toEqual(DEFAULT_ATTACHMENT_SETTINGS);
+    expect(parseSettings(null)).toEqual({ location: "folder", linkFormat: "wiki", folder: "Attachments", show: true });
+    expect(parseSettings({ location: "elsewhere", folder: 3, show: "yes", linkFormat: "html" })).toEqual(DEFAULT_ATTACHMENT_SETTINGS);
+  });
+
+  it("keeps the chosen link format", () => {
+    expect(parseSettings({ linkFormat: "markdown" }).linkFormat).toBe("markdown");
+    expect(parseSettings({ linkFormat: "wiki" }).linkFormat).toBe("wiki");
   });
 
   it("cleans the folder name", () => {

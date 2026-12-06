@@ -21,15 +21,20 @@ export type AttachmentView = { type: "attachment"; path: string };
 /** Where a pasted or dropped file goes, like Obsidian's "Default location for new attachments". */
 export type AttachmentLocation = "root" | "note" | "folder";
 
+/** How a new embed is written: Obsidian's wikilink or a standard Markdown image/link. */
+export type LinkFormat = "wiki" | "markdown";
+
 export type AttachmentSettings = {
   location: AttachmentLocation;
+  /** The form of the embed inserted for a new attachment (paste, drop, upload, import). */
+  linkFormat: LinkFormat;
   /** The named folder, used when `location` is "folder". */
   folder: string;
   /** List attachments in the file explorer next to the notes. */
   show: boolean;
 };
 
-export const DEFAULT_ATTACHMENT_SETTINGS: AttachmentSettings = { location: "folder", folder: "Attachments", show: true };
+export const DEFAULT_ATTACHMENT_SETTINGS: AttachmentSettings = { location: "folder", linkFormat: "wiki", folder: "Attachments", show: true };
 
 /** Prefix of the explorer's row keys for attachments; note ids are UUIDs and never start with it. */
 export const ATTACHMENT_ROW = "att:";
@@ -53,7 +58,8 @@ export function parseSettings(raw: unknown): AttachmentSettings {
   const r = raw as Partial<Record<keyof AttachmentSettings, unknown>>;
   const location = r.location === "root" || r.location === "note" || r.location === "folder" ? r.location : d.location;
   const folder = typeof r.folder === "string" ? cleanFolder(r.folder) : d.folder;
-  return { location, folder: folder || d.folder, show: typeof r.show === "boolean" ? r.show : d.show };
+  const linkFormat = r.linkFormat === "wiki" || r.linkFormat === "markdown" ? r.linkFormat : d.linkFormat;
+  return { location, linkFormat, folder: folder || d.folder, show: typeof r.show === "boolean" ? r.show : d.show };
 }
 
 /**
@@ -73,9 +79,11 @@ const WIKI_UNSAFE = /[[\]|#^]/;
  * The embed for an uploaded file. `![[path]]` like Obsidian; a path a wikilink cannot carry
  * becomes `![](<url-encoded path>)`, which the reading view resolves the same way.
  */
-export function embedLink(path: string): string {
-  if (!WIKI_UNSAFE.test(path)) return `![[${path}]]`;
-  return `![](${path.split("/").map(encodeURIComponent).join("/")})`;
+export function embedLink(path: string, format: LinkFormat = "wiki"): string {
+  if (format === "wiki" && !WIKI_UNSAFE.test(path)) return `![[${path}]]`;
+  // Markdown form: the alt is the file name without extension, the path URL-encoded per segment.
+  const alt = format === "markdown" ? baseName(path).replace(/\.[^.]+$/, "").replace(/[[\]\\]/g, "") : "";
+  return `![${alt}](${path.split("/").map(encodeURIComponent).join("/")})`;
 }
 
 /**
@@ -83,10 +91,15 @@ export function embedLink(path: string): string {
  * an embed after the first in a batch starts on a new line. At the start of a line that has text
  * (a heading, a list item) the embed gets a line of its own, so it never changes that line's meaning.
  */
-export function embedInsert(path: string, insertedBefore: number, at?: { lineStart: boolean; restOfLine: string }): string {
+export function embedInsert(
+  path: string,
+  insertedBefore: number,
+  at?: { lineStart: boolean; restOfLine: string },
+  format: LinkFormat = "wiki",
+): string {
   const own = !!at?.lineStart && at.restOfLine.length > 0;
   const lead = insertedBefore > 0 && !at?.lineStart ? "\n" : "";
-  return `${lead}${embedLink(path)}${own ? "\n" : ""}`;
+  return `${lead}${embedLink(path, format)}${own ? "\n" : ""}`;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
