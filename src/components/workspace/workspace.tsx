@@ -54,6 +54,7 @@ import { VaultSwitcher, VaultsHost, openCreateVault, openVaults } from "./vaults
 import { ShareHost, openShare } from "./share-dialog";
 import { HistoryHost, openHistory } from "./history/history-dialog"; // graph-history
 import { QueryBridge } from "./query/bridge"; // query
+import { LiveSync } from "./live/live-sync"; // live-sync
 import { exportActiveVault } from "./vaults-export";
 /* end vaults-ui */
 /* collab-editor */
@@ -910,6 +911,7 @@ function Shell() {
       {/* query */}
       <QueryBridge />
       {/* end query */}
+      <LiveSync /> {/* live-sync */}
       {/* templates-properties */}
       <TemplatePickerHost />
       {/* end templates-properties */}
