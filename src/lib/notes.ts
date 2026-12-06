@@ -607,7 +607,24 @@ export async function createFolder(vaultId: string, rawPath: string) {
   return { path };
 }
 
+/**
+ * Replaces a note's content with `next` inside `tx` because something it links to moved (an
+ * attachment rename, src/lib/attachments.ts): keeps a revision, reindexes links and tags. The
+ * collab service hears the change through the content trigger and merges it into live documents.
+ */
+export async function rewriteNoteTx(tx: Tx, vaultId: string, id: string, path: string, next: string) {
+  await snapshotBeforeWrite(tx, vaultId, id, next, "rename");
+  await tx.update(note).set({ content: next }).where(and(eq(note.vaultId, vaultId), eq(note.id, id)));
+  await reindex(tx, vaultId, id, next, undefined, path);
+}
+
 export async function renameFolder(vaultId: string, from: string, to: string) {
+  const { moved } = await db.transaction((tx) => renameFolderTx(tx, vaultId, from, to));
+  return { moved };
+}
+
+/** renameFolder inside a caller's transaction (the attachment move joins it). */
+export async function renameFolderTx(tx: Tx, vaultId: string, from: string, to: string) {
   const src = normalizePath(from);
   const dst = normalizePath(to);
   validatePath(src);
@@ -621,7 +638,7 @@ export async function renameFolder(vaultId: string, from: string, to: string) {
     validatePath(path);
     return path;
   };
-  return db.transaction(async (tx) => {
+  {
     const notes = await tx
       .select({ id: note.id, path: note.path })
       .from(note)
@@ -642,8 +659,8 @@ export async function renameFolder(vaultId: string, from: string, to: string) {
         .insert(folder)
         .values(newPaths.map((path) => ({ vaultId, path })))
         .onConflictDoNothing();
-    return { moved: notes.length };
-  });
+    return { moved: notes.length, src, dst };
+  }
 }
 
 export async function deleteFolder(vaultId: string, rawPath: string) {

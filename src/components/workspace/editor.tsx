@@ -600,7 +600,10 @@ export function Editor({ initial, label, onChange, noteNames, tagNames, exists, 
             if (!a) return null;
             return {
               upload: (file) => a.upload(file, uploadFolder(a.settings, attRef.current.notePath)),
+              importUrl: (url) => a.importUrl(url, uploadFolder(a.settings, attRef.current.notePath)),
               notify: (message, error) => a.notify(message, error),
+              offer: (message, action) => a.offer(message, action),
+              format: a.settings.linkFormat,
             };
           }),
           /* end attachments-ui */

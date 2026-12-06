@@ -83,6 +83,8 @@ type Action =
   | { type: "mode"; mode?: NoteMode }
   | { type: "focus"; group: number }
   | { type: "drop"; ids: Set<string> }
+  /* attachments-ui: attachment tabs follow a rename or move */
+  | { type: "repath"; paths?: Map<string, string>; folder?: { from: string; to: string } }
   | { type: "merge" }
   | { type: "replace"; layout: Layout };
 
@@ -204,6 +206,18 @@ function layoutReducer(state: Layout, a: Action): Layout {
       for (const g of s.groups) {
         g.tabs = g.tabs.map((t) => keepHistory(t, keep) ?? { ...t, history: [{ type: "empty" }], index: 0 });
       }
+      return s;
+    }
+    case "repath": {
+      const move = (v: View): View => {
+        if (v.type !== "attachment") return v;
+        if (a.paths?.has(v.path)) return { ...v, path: a.paths.get(v.path)! };
+        if (a.folder && v.path.startsWith(`${a.folder.from}/`)) return { ...v, path: a.folder.to + v.path.slice(a.folder.from.length) };
+        return v;
+      };
+      if (!state.groups.some((g) => g.tabs.some((t) => t.history.some((v) => move(v) !== v)))) return state;
+      const s = clone(state);
+      for (const g of s.groups) g.tabs = g.tabs.map((t) => ({ ...t, history: t.history.map(move) }));
       return s;
     }
     case "merge": {
@@ -1428,6 +1442,42 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
     for (const [id, p] of pending.current) if (!p.timer) schedule(id, 0);
   }, [schedule]);
 
+  /**
+   * Runs a server change that rewrites links in other notes (an attachment rename or move, a folder
+   * move with attachments), the way a note rename does: every edit is saved first, edits typed
+   * meanwhile are held and then rebased onto the rewritten text, and cached notes are refetched so
+   * open editors show the new links. Live (collab) notes get the rewrite from the collab service.
+   * `moved` gives the attachment paths (old → new) whose tabs should follow.
+   */
+  const rewritingLinks = useCallback(
+    async <T extends { updatedLinks?: number }>(change: () => Promise<T>, moved?: (res: T) => Map<string, string>): Promise<T> => {
+      await flushAll();
+      await Promise.all([...savingNow.current.values()]);
+      renaming.current++;
+      let held = true;
+      const release = () => {
+        if (!held) return;
+        held = false;
+        renaming.current--;
+        resumeHeld();
+      };
+      try {
+        const res = await change();
+        if (res.updatedLinks) await rebaseHeld();
+        release();
+        const paths = moved?.(res);
+        if (paths?.size) dispatch({ type: "repath", paths });
+        await refreshTree();
+        revalidateCached();
+        bumpSignals(true, false);
+        return res;
+      } finally {
+        release();
+      }
+    },
+    [flushAll, rebaseHeld, resumeHeld, refreshTree, revalidateCached, bumpSignals],
+  );
+
   /** Returns true when the note was renamed. */
   const renameNote = useCallback(
     async (n: { id: string; path: string }, nextPath?: string): Promise<boolean> => {
@@ -1642,7 +1692,10 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       if (!to || to === path) return;
       await flushAll();
       try {
-        await api.mvdir(path, to);
+        const res = (await api.mvdir(path, to)) as { updatedLinks?: number };
+        // Attachments moved with the folder: their tabs follow; links to them were rewritten.
+        dispatch({ type: "repath", folder: { from: path, to } });
+        if (res?.updatedLinks) await rebaseHeld();
         await refreshTree();
         // Move cached notes in place so open editors keep cursor, undo and scroll.
         setNotes((m) => {
@@ -1659,7 +1712,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
         fail(e);
       }
     },
-    [dialog, flushAll, refreshTree, revalidateCached, fail, bumpSignals],
+    [dialog, flushAll, refreshTree, revalidateCached, fail, bumpSignals, rebaseHeld],
   );
 
   const deleteFolder = useCallback(
@@ -1998,6 +2051,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       newNote,
       dailyNote,
       renameNote,
+      rewritingLinks, // attachments-ui
       deleteNote,
       moveNote,
       newFolder,
@@ -2030,7 +2084,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
     [
       open, openView, openLink, openTag, back, forward, setMode, activate, focusGroupAt, closeTab, closeOthers,
       splitTab, cycleTab, onChange, flush, loadNote, refreshTree, createAndOpen, newNote, dailyNote, renameNote,
-      deleteNote, moveNote, newFolder, renameFolder, deleteFolder, showLeft, showRight, setLeftView, setRightView,
+      rewritingLinks, deleteNote, moveNote, newFolder, renameFolder, deleteFolder, showLeft, showRight, setLeftView, setRightView,
       setSort, setExpanded, setDrawer, setSettingsOpen, searchFor, reveal, importFiles, exportVault, setTheme,
       logout, notify, dismissToast, bump, peekFocusRequest, clearFocusRequest,
       switchVault, // vaults-ui

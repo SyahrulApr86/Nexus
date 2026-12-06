@@ -413,6 +413,32 @@ Gambar, PDF, audio, dan video per vault. Metadata di tabel `attachment` (`path` 
 | GET | `/api/attachments?after=<path>&limit=<1..500>` | `{ items: [{ id, path, mime, size, sha256, createdAt }], next }`, urut path. `next` adalah `after` untuk halaman berikutnya, `null` di halaman terakhir. |
 | GET | `/api/attachments/file?path=<path>&v=<16 hex pertama sha256>` | Isi file dengan `Content-Type` tersimpan, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, `Content-Disposition` inline (gambar, PDF, audio, video) atau attachment (SVG), `ETag` berupa sha256, dukungan `Range` (206/416) untuk seek audio dan video. Dengan `v` yang cocok: `Cache-Control: private, max-age=31536000, immutable`; tanpa itu `private, no-cache` (revalidasi, `304`). |
 | DELETE | `/api/attachments?path=<path>` | Menghapus lampiran. `404` kalau tidak ada. |
+| PATCH | `/api/attachments`, JSON `{ path, newPath }` | Rename atau pindah. Ekstensi tetap: nama baru tanpa ekstensi mendapat ekstensi lama, ekstensi lain ditolak (`400`). `404` kalau file tidak ada, `409` kalau `newPath` sudah dipakai. Semua link ke file itu (`![[x]]`, `![[x\|300]]`, `[[x#page=2\|alias]]`, `![](x)`, `[](<x>)`, bentuk ter-encode, kartu gambar di canvas) diperbarui dalam satu transaksi, dengan revisi `rename` di setiap catatan yang berubah. Hasil `{ path, updatedLinks }`. |
+| POST | `/api/attachments/import-url`, JSON `{ url, folder? }` | Server mengunduh gambar dari link web ke vault (dipakai saat paste halaman web dan "Download as attachment"). Lihat aturan di bawah. `201 { id, path, mime, size }`. |
+
+Pindah folder (`PATCH /api/folders`) ikut memindahkan lampiran di dalamnya dan memperbarui link ke lampiran itu, dalam transaksi yang sama dengan catatannya. Hasilnya `{ moved, attachments, updatedLinks }`.
+
+`import-url` menjalankan request dari server atas nama pengguna, jadi dijaga dari SSRF (`src/lib/attachments/remote.ts`):
+
+| Aturan | Nilai |
+|---|---|
+| Skema dan port | Hanya `http:`/`https:` di port bawaan (80, 443), tanpa user/password di URL. |
+| Alamat | Host di-resolve oleh server dan **setiap** alamat dicek. Ditolak (`403`): loopback, privat (10/8, 172.16/12, 192.168/16, fc00::/7), link-local (169.254/16 termasuk metadata cloud, fe80::/10), CGNAT 100.64/10, 0/8, multicast, reserved, dokumentasi, serta bentuk IPv6 yang membungkus IPv4 (`::ffff:0:0/96`, NAT64, 6to4, Teredo). Pengecekan ada di fungsi `lookup` socket itu sendiri, jadi jawaban DNS tidak bisa berubah antara cek dan koneksi (DNS rebinding). Host berupa IP literal (termasuk `2130706433`, `0x7f.1`) dicek sama. |
+| Redirect | Maksimal 3, setiap tujuan dicek ulang dengan aturan yang sama. |
+| Batas | 15 detik untuk seluruh unduhan, 25 MiB dibaca bertahap lalu diputus, 30 impor per user per menit (plus batas unggah 120/menit). |
+| Isi | Hanya gambar (png, jpeg, gif, webp, avif, svg), ditentukan dari magic bytes, bukan `Content-Type`. Nama file dari segmen terakhir URL dengan ekstensi yang sesuai isinya. |
+
+### Paste di editor
+
+- **Gambar atau file** (screenshot, "Copy image", drag dari perangkat): diunggah ke folder lampiran, lalu embed disisipkan.
+- **HTML kaya** (halaman web, Google Docs, Notion, Word): diubah jadi Markdown dengan [Turndown](https://github.com/mixmark-io/turndown) 7.2.5 (MIT) dan aturan GFM dari `@joplin/turndown-plugin-gfm` 1.0.71 (MIT, provenance npm), versi dipin persis: heading, tebal/miring (termasuk span bergaya dari Google Docs), link, list bertingkat, task list, tabel, blok kode dengan bahasanya, kutipan, garis. HTML diurai di dokumen inert (tidak ada script yang jalan, tidak ada gambar yang dimuat); script, style, frame, form, dan link selain `http(s):`/`mailto:`/`#` dibuang. Converter dimuat saat paste pertama, bukan di bundle awal editor.
+- **Gambar di HTML itu**: `data:` diunggah langsung, gambar web diunduh lewat `import-url`, masing-masing di posisi aslinya (maksimal 20 per paste). Yang gagal tetap jadi link Markdown ke sumbernya.
+- **Link gambar polos** (`https://…/foo.png`): di-paste sebagai teks, lalu toast menawarkan "Download as attachment".
+- **Ctrl/Cmd+Shift+V** selalu paste teks polos, begitu juga di dalam blok kode dan frontmatter. HTML dari editor kode (VS Code dan sejenisnya) dianggap teks polos.
+
+Settings → Files and links → **Link format**: wikilink `![[Attachments/foto.png]]` (default) atau Markdown `![foto](Attachments/foto.png)` (path di-encode per segmen), dipakai oleh paste, drop, unggah, impor dari link, dan "Copy embed link". Ukuran gambar `![[foto.png|300]]`, `![[foto.png|300x200]]`, dan `![alt|300](foto.png)` berlaku di Live Preview, mode baca, dan halaman share.
+
+Di file explorer, lampiran bisa di-rename (menu atau F2), dipindah lewat "Move to…" atau drag ke folder; tab yang membuka file itu ikut pindah, dan editor yang terbuka menerima link baru (catatan live lewat layanan collab).
 
 Impor `.zip` ikut membawa lampiran dengan aturan yang sama (lampiran di atas 25 MiB dilewati dan dilaporkan di `skipped`), dihitung ke batas 200 MiB per impor, dan ditulis dalam satu transaksi dengan catatan. Dry run (`?dryRun=1`) melaporkan path lampiran yang akan ditimpa di `conflicts` (dengan ekstensi) dan di `attachmentConflicts`. Ekspor menyertakan lampiran di path aslinya.
 

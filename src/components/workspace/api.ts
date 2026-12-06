@@ -264,6 +264,12 @@ export const attachmentsApi = {
     return req<AttachmentInfo>("/api/attachments", { method: "POST", body: fd });
   },
   remove: (path: string) => req<{ ok: true }>(`/api/attachments?path=${encodeURIComponent(path)}`, { method: "DELETE" }),
+  /** Rename or move; the server updates every link to the file. */
+  rename: (path: string, newPath: string) =>
+    req<{ path: string; updatedLinks: number }>("/api/attachments", { method: "PATCH", body: json({ path, newPath }) }),
+  /** Download an image from a web link into `folder` (server side, SSRF-guarded). */
+  importUrl: (url: string, folder: string) =>
+    req<AttachmentInfo>("/api/attachments/import-url", { method: "POST", body: json(folder ? { url, folder } : { url }) }),
 };
 
 /* ---- end attachments-ui ---- */
