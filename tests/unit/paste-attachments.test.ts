@@ -57,6 +57,17 @@ describe("clipboard HTML to Markdown", () => {
     expect([...r.markdown.matchAll(IMAGE_TOKEN_RE)].map((m) => m[1])).toEqual(["0", "1"]);
   });
 
+  it("reads Word list paragraphs and drops their bullet glyphs", () => {
+    const word = `<p class=MsoListParagraphCxSpFirst style='mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol;mso-list:Ignore'>·<span style='font:7.0pt'>&nbsp;&nbsp; </span></span><![endif]>First<o:p></o:p></p><p class=MsoListParagraphCxSpLast><span style='mso-list:Ignore'>·</span>Second</p><p class=MsoNormal><b>Done</b></p>`;
+    expect(md(word)).toBe("- First\n- Second\n\n**Done**");
+  });
+
+  it("reads protocol-relative images and drops relative links to text", () => {
+    const r = htmlToMarkdown(`<p><a href="/wiki/Tide">Tide</a> <img src="//upload.example.org/a.png" alt="a"></p>`);
+    expect(r.images).toEqual([{ src: "https://upload.example.org/a.png", alt: "a" }]);
+    expect(r.markdown).toBe(`Tide ${imageToken(0)}`);
+  });
+
   it("ignores the Windows clipboard fragment markers", () => {
     expect(md(`<html><body><!--StartFragment--><p><strong>x</strong></p><!--EndFragment--></body></html>`)).toBe("**x**");
   });

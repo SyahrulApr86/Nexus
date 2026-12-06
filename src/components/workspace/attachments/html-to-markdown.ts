@@ -76,6 +76,16 @@ function service(images: PastedImage[]): TurndownService {
     },
   });
 
+  // Word: list bullets are text in a span marked mso-list:Ignore, list items are paragraphs.
+  td.addRule("wordListMarker", {
+    filter: (n) => n.nodeName === "SPAN" && /mso-list\s*:\s*ignore/.test(styleOf(n)),
+    replacement: () => "",
+  });
+  td.addRule("wordListParagraph", {
+    filter: (n) => n.nodeName === "P" && /\bMsoListParagraph/.test((n as El).getAttribute("class") ?? ""),
+    replacement: (content) => `\n- ${content.trim()}\n`,
+  });
+
   td.addRule("fencedWithLanguage", {
     filter: (n) => n.nodeName === "PRE",
     replacement: (_content, n) => {
@@ -125,7 +135,9 @@ function service(images: PastedImage[]): TurndownService {
     filter: "img",
     replacement: (_content, n) => {
       const img = n as El;
-      const src = (img.getAttribute("src") ?? "").trim();
+      const raw = (img.getAttribute("src") ?? "").trim();
+      // Wikipedia and many CDNs use protocol-relative sources.
+      const src = raw.startsWith("//") ? `https:${raw}` : raw;
       const alt = (img.getAttribute("alt") ?? "").replace(/[\r\n[\]]+/g, " ").replace(/\s+/g, " ").trim();
       if (!src) return alt;
       images.push({ src, alt });
