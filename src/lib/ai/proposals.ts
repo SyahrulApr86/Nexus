@@ -97,7 +97,9 @@ export async function proposeAppend(scope: ProposalScope, args: z.infer<typeof A
   assertMarkdown(ref.path);
   const cur = await readNoteRow(scope.vaultId, ref.id);
   const sep = cur.content === "" || cur.content.endsWith("\n") ? "" : "\n";
-  const after = cur.content + sep + args.content;
+  // A note that ended with a newline still does, so the change is a pure addition.
+  const tail = cur.content.endsWith("\n") && !args.content.endsWith("\n") ? "\n" : "";
+  const after = cur.content + sep + args.content + tail;
   assertSize(after);
   return insert(scope, { tool: "append_to_note", noteId: cur.id, path: cur.path, before: cur.content, after, baseUpdatedAt: cur.updatedAt });
 }
@@ -169,8 +171,10 @@ export async function applyProposal(userId: string, vaultId: string, id: string)
   } catch (err) {
     if (err instanceof HttpError && (err.status === 409 || err.status === 404)) {
       await setStatus(id, "conflict");
-      throw new HttpError(409, "The note changed since this was proposed, so nothing was written. Ask the assistant to try again.", {
+      const message = "The note changed since this was proposed, so nothing was written. Ask the assistant to try again.";
+      throw new HttpError(409, message, {
         error: "conflict",
+        message,
         proposal: viewOf({ ...row, status: "conflict" }),
       });
     }

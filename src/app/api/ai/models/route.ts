@@ -6,7 +6,8 @@ import { openKey } from "@/lib/ai/crypto";
 import { describeProviderError, listModels } from "@/lib/ai/providers";
 import { validBaseUrl } from "@/lib/ai/settings";
 import { sameOrigin } from "@/lib/ai/url";
-import { HttpError, KiB, handle, rateLimit, readJson, requireUser } from "@/lib/session";
+import { KiB, handle, rateLimit, readJson, requireUser } from "@/lib/session";
+import { aiError } from "@/lib/ai/errors";
 
 /*
  * POST /api/ai/models { provider, baseUrl, apiKey?, zdr? } → { models: [{ id, name }] }
@@ -34,13 +35,13 @@ export async function POST(req: Request) {
       const [row] = await db.select().from(aiSetting).where(eq(aiSetting.userId, user.id));
       if (row?.keyCipher && sameOrigin(row.baseUrl, baseUrl)) apiKey = openKey(user.id, row.keyCipher);
     }
-    if (!apiKey) throw new HttpError(400, "Enter your API key first.", { error: "no_key" });
+    if (!apiKey) throw aiError(400, "no_key", "Enter your API key first.");
     try {
       const models = await listModels({ provider: body.provider, baseUrl, apiKey, zdr: !!body.zdr });
       return Response.json({ models }, { headers: { "Cache-Control": "no-store" } });
     } catch (err) {
       const e = describeProviderError(err, apiKey);
-      throw new HttpError(e.status === 499 ? 504 : e.status, e.message, { error: e.code });
+      throw aiError(e.status === 499 ? 504 : e.status, e.code, e.message);
     }
   });
 }

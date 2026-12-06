@@ -4,7 +4,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { db } from "@/db";
 import { aiProposal, aiSetting, aiUsage, note, user, vault } from "@/db/schema";
 import { createNote } from "@/lib/notes";
-// @ts-expect-error -- plain ESM helper shared with the end-to-end suite
 import { FAKE_KEY, startFakeProvider } from "../fake-provider/server.mjs";
 import { describeDb } from "./fixtures";
 
@@ -181,7 +180,7 @@ describeDb("assistant (bring your own key)", () => {
       as(A, vaultA);
       const none = await chatRoute.POST(json("POST", { message: "hi" }));
       expect(none.status).toBe(412);
-      expect((await none.json()).error).toBe("no_key");
+      expect(await none.json()).toMatchObject({ error: "no_key", message: expect.stringContaining("Settings → AI") });
 
       await settingsRoute.PUT(json("PUT", settings()));
       const evs = await events(await chatRoute.POST(json("POST", { message: "hello there" })));
@@ -238,6 +237,40 @@ describeDb("assistant (bring your own key)", () => {
       expect(row.content).toBe("edited meanwhile");
       const [prop] = await db.select().from(aiProposal).where(eq(aiProposal.id, p.id));
       expect(prop.status).toBe("conflict");
+    });
+
+    it("computes update, append and move proposals from the current note, and applies a move", async () => {
+      const { proposeAppend, proposeMove, proposeUpdate, applyProposal } = await import("@/lib/ai/proposals");
+      const { createConversation } = await import("@/lib/ai/conversations");
+      const c = await createConversation(A, vaultA);
+      const scope = { userId: A, vaultId: vaultA, conversationId: c.id };
+      const n = await createNote(vaultA, "Doc", "first\n");
+      const [row] = await db.select().from(note).where(eq(note.id, n.id));
+      // An append keeps the trailing newline: a pure addition.
+      expect((await proposeAppend(scope, { path: "Doc", content: "second" })).after).toBe("first\nsecond\n");
+      // update_note with a stale baseUpdatedAt is a conflict, not a proposal.
+      await expect(proposeUpdate(scope, { path: "Doc", content: "x", baseUpdatedAt: "2000-01-01T00:00:00.000Z" })).rejects.toMatchObject({ status: 409 });
+      const up = await proposeUpdate(scope, { id: n.id, content: "replaced", baseUpdatedAt: row.updatedAt.toISOString() });
+      expect(up).toMatchObject({ before: "first\n", after: "replaced" });
+      const mv = await proposeMove(scope, { path: "Doc", newPath: "Archive/Doc" });
+      expect(mv).toMatchObject({ path: "Doc", newPath: "Archive/Doc" });
+      await expect(proposeMove(scope, { path: "Doc", newPath: "Doc" })).rejects.toMatchObject({ status: 400 });
+      const r = await applyProposal(A, vaultA, mv.id);
+      expect(r.note?.path).toBe("Archive/Doc");
+      // The update was computed against the old version; it still applies (a move keeps updatedAt).
+      expect((await applyProposal(A, vaultA, up.id)).proposal.status).toBe("applied");
+      const [after] = await db.select().from(note).where(eq(note.id, n.id));
+      expect(after).toMatchObject({ path: "Archive/Doc", content: "replaced" });
+    });
+
+    it("refuses canvas files and paths that already exist", async () => {
+      const { proposeCreate } = await import("@/lib/ai/proposals");
+      const { createConversation } = await import("@/lib/ai/conversations");
+      const c = await createConversation(A, vaultA);
+      const scope = { userId: A, vaultId: vaultA, conversationId: c.id };
+      await createNote(vaultA, "Taken", "");
+      await expect(proposeCreate(scope, { path: "Taken" })).rejects.toMatchObject({ status: 409 });
+      await expect(proposeCreate(scope, { path: "Board.canvas" })).rejects.toMatchObject({ status: 400 });
     });
 
     it("discards a proposal", async () => {

@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage } from "@/db/schema";
-import { HttpError } from "@/lib/session";
+import { aiError } from "./errors";
 
 /*
  * Daily caps, per user and UTC day, enforced on the server. A request is reserved before the
@@ -21,7 +21,7 @@ export async function reserveRequest(userId: string, caps: { dailyRequests: numb
     where ai_usage.requests < ${caps.dailyRequests} and ai_usage.tokens < ${caps.dailyTokens}
     returning requests`);
   if (rows.length === 0)
-    throw new HttpError(429, "You reached today’s assistant limit. Raise it in Settings → AI, or try again tomorrow.", { error: "daily_cap" });
+    throw aiError(429, "daily_cap", "You reached today’s assistant limit. Raise it in Settings → AI, or try again tomorrow.");
 }
 
 export async function addTokens(userId: string, tokens: number) {

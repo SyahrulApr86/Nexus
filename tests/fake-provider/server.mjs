@@ -16,7 +16,7 @@ export const FAKE_KEY = "test-key-12345678";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function lastUserText(body, format) {
+function lastUserText(body) {
   const msgs = body.messages ?? [];
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
@@ -45,7 +45,7 @@ function trailingToolResult(body, format) {
 
 function plan(body, format) {
   const result = trailingToolResult(body, format);
-  const text = lastUserText(body, format);
+  const text = lastUserText(body);
   // The user's own words: after a context block, if there is one.
   const said = text.includes("</context_note>") ? text.split("</context_note>").pop().trim() : text.trim();
   if (said.includes("LOOP")) return { tool: { name: "get_recent_notes", input: {} } };

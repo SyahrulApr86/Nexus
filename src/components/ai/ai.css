@@ -1,0 +1,314 @@
+/* The in-app assistant (src/components/ai). Only the app's existing tokens. */
+
+.ai-mono {
+  font-family: var(--font-code);
+  font-size: 13px;
+}
+
+.ai-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 120ms, background-color 120ms;
+}
+.ai-choice:hover {
+  background: var(--hover);
+}
+.ai-choice:has(input:checked) {
+  border-color: var(--accent-line);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.ai-choice input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.ai-choice:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ai-btn,
+.ai-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 120ms, border-color 120ms, filter 120ms;
+}
+.ai-btn {
+  border: 1px solid var(--control);
+}
+.ai-btn:hover:not(:disabled) {
+  border-color: var(--fg);
+  background: var(--hover);
+}
+.ai-btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.ai-btn-primary:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+.ai-btn:disabled,
+.ai-btn-primary:disabled {
+  opacity: 0.5;
+}
+@media (pointer: coarse) {
+  .ai-btn,
+  .ai-btn-primary {
+    height: 44px;
+    padding: 0 16px;
+  }
+}
+.ai-link {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-ink);
+}
+.ai-link:hover {
+  text-decoration: underline;
+}
+
+.ai-select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--fg);
+  font-size: 13px;
+}
+.ai-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.ai-icon:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+.ai-icon:disabled {
+  opacity: 0.4;
+}
+.ai-icon svg,
+.ai-send svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+@media (pointer: coarse) {
+  .ai-select,
+  .ai-icon {
+    height: 44px;
+  }
+  .ai-icon {
+    width: 44px;
+  }
+  .ai-select {
+    font-size: 16px;
+  }
+}
+
+.ai-msg-user {
+  margin-left: 24px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--hover);
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ai-msg-assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.ai-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.ai-tools li::before {
+  content: "↳ ";
+}
+
+.ai-thinking {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Replies use the reading view's typography, set for a narrow panel. */
+.ai-reply.reading {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.ai-reply.reading h1,
+.ai-reply.reading h2,
+.ai-reply.reading h3 {
+  font-size: 1.05em;
+  margin: 1em 0 0.35em;
+}
+.ai-reply.reading pre {
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.ai-proposal {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sheet);
+  overflow: hidden;
+}
+.ai-proposal[data-status="pending"] {
+  border-color: var(--accent-line);
+}
+.ai-add {
+  color: var(--diff-add-ink);
+}
+.ai-del {
+  color: var(--diff-del-ink);
+}
+.ai-diff {
+  max-height: 320px;
+  overflow: auto;
+  border-block: 1px solid var(--rule);
+  font-family: var(--font-code);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.ai-diff-line {
+  display: flex;
+  min-width: 0;
+}
+.ai-diff-sign {
+  width: 18px;
+  flex-shrink: 0;
+  text-align: center;
+  color: var(--faint);
+  user-select: none;
+}
+.ai-diff-text {
+  flex: 1;
+  min-width: 0;
+  padding-right: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-diff-add {
+  background: var(--diff-add);
+}
+.ai-diff-add .ai-diff-sign {
+  color: var(--diff-add-ink);
+}
+.ai-diff-del {
+  background: var(--diff-del);
+}
+.ai-diff-del .ai-diff-sign {
+  color: var(--diff-del-ink);
+}
+.ai-diff-gap {
+  padding: 2px 18px;
+  color: var(--faint);
+  font-family: var(--font-ui);
+  font-size: 11px;
+}
+.ai-diff-more {
+  display: block;
+  width: 100%;
+  padding: 4px;
+  color: var(--accent-ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ai-chip > svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.ai-chip button {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+}
+.ai-chip button:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.ai-chip button svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ai-input {
+  flex: 1;
+  min-width: 0;
+  max-height: 160px;
+  resize: none;
+  padding: 7px 10px;
+  border: 1px solid var(--control);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 1.45;
+  field-sizing: content;
+}
+@media (min-width: 768px) {
+  .ai-input {
+    font-size: 13.5px;
+  }
+}
+.ai-input::placeholder {
+  color: var(--faint);
+}
+.ai-send {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.ai-send:disabled {
+  opacity: 0.4;
+}
+@media (pointer: coarse) {
+  .ai-send {
+    width: 44px;
+    height: 44px;
+  }
+}

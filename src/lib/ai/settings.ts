@@ -7,6 +7,7 @@ import { HttpError } from "@/lib/session";
 import { last4, openKey, sealKey } from "./crypto";
 import { urlRules } from "./policy";
 import { checkBaseUrl, isCommandCode, sameOrigin } from "./url";
+import { aiError } from "./errors";
 
 /*
  * A user's assistant settings (bring your own key). The API key is accepted on save, sealed
@@ -113,10 +114,10 @@ export async function deleteSettings(userId: string) {
 /** The config for a provider call, or an HttpError the panel can show. */
 export async function providerConfig(userId: string): Promise<ProviderConfig & { dailyRequests: number; dailyTokens: number }> {
   const [row] = await db.select().from(aiSetting).where(eq(aiSetting.userId, userId));
-  if (!row || !row.keyCipher) throw new HttpError(412, "Add your API key in Settings → AI first.", { error: "no_key" });
+  if (!row || !row.keyCipher) throw aiError(412, "no_key", "Add your API key in Settings → AI first.");
   const apiKey = openKey(userId, row.keyCipher);
-  if (!apiKey) throw new HttpError(412, "Your saved API key can’t be read any more. Enter it again in Settings → AI.", { error: "no_key" });
-  if (!row.model) throw new HttpError(412, "Choose a model in Settings → AI first.", { error: "no_model" });
+  if (!apiKey) throw aiError(412, "no_key", "Your saved API key can’t be read any more. Enter it again in Settings → AI.");
+  if (!row.model) throw aiError(412, "no_model", "Choose a model in Settings → AI first.");
   return {
     provider: row.provider,
     baseUrl: validBaseUrl(row.baseUrl),
