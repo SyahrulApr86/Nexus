@@ -181,6 +181,8 @@ Nginx: `location /collab { proxy_pass http://127.0.0.1:3001; proxy_http_version 
 
 Tanpa route `/collab`, editor tetap menyimpan lewat REST (autosave), hanya tanpa kolaborasi live.
 
+Pembaruan live (`GET /api/vault/events`, lihat [Pembaruan live](#pembaruan-live)) adalah Server-Sent Events di port app, jadi tidak perlu route tambahan. Proxy hanya tidak boleh menahan respons: app sudah mengirim `Cache-Control: no-transform` dan `X-Accel-Buffering: no`. Caddy dan Cloudflare (termasuk Tunnel) meneruskan `text/event-stream` langsung tanpa setelan. Nginx menghormati `X-Accel-Buffering: no`; kalau ada `proxy_buffering`/`gzip` yang dipaksa di konfigurasi, matikan untuk `location /api/vault/events` dan beri `proxy_read_timeout` di atas 20 detik (heartbeat). Tanpa stream (proxy yang menahan), workspace jatuh ke polling lambat.
+
 Deploy otomatis dari GitHub Actions ke server produksi: lihat [deploy/README.md](deploy/README.md). Image siap pakai: `NEXUS_IMAGE` dan `NEXUS_MIGRATE_IMAGE` di `.env` (lalu `docker compose --profile prod pull && docker compose --profile prod up -d`); tanpa itu `--build` membangun sendiri.
 
 Kalau pool network Docker di host penuh, atur `NEXUS_SUBNET` di `.env`.
@@ -393,6 +395,16 @@ pnpm collab:dev               # service di 127.0.0.1:3001 (COLLAB_PORT), baca .e
 Isi `NEXT_PUBLIC_COLLAB_URL=ws://localhost:3001` di `.env.local` lalu restart `pnpm dev` (variabel `NEXT_PUBLIC_*` dibaca saat build). Pakai host yang sama dengan app (`localhost`, bukan `127.0.0.1`), karena cookie sesi terikat host. Di produksi dengan reverse proxy satu domain variabel ini dikosongkan: editor memakai `wss://<domain>/collab`.
 
 Di produksi compose menjalankan service `collab` dari image yang sama dengan `app`. Arahkan `/collab` di reverse proxy ke `127.0.0.1:COLLAB_PORT` (default 3001) dengan header `Upgrade`; contoh Caddy dan Nginx ada di collab/README.md.
+
+### Pembaruan live
+
+Perubahan yang dibuat di luar tab ini, misalnya oleh agen AI lewat MCP, tab atau perangkat lain, impor, atau service collab, langsung muncul di workspace yang terbuka tanpa reload: file tree, folder, lampiran, bookmark, tag, backlinks, hasil pencarian, dan catatan yang sedang terbuka.
+
+- **Sumber.** Trigger di `note`, `folder`, `attachment`, dan `bookmark` (`drizzle/0011_live_vault_change.sql`) mengirim `NOTIFY nexus_vault_change` saat commit dengan payload kecil: vault, entitas, operasi (`insert`, `update`, `move`, `delete`), id, path, path lama, dan `updated_at` catatan. Isi catatan tidak pernah ikut. Update yang tidak mengubah apa pun yang tampil (misalnya hanya `updated_at`) tidak mengirim apa-apa.
+- **Server.** Satu `LISTEN` per proses app (`src/lib/live/hub.ts`, koneksi khusus postgres.js yang tersambung ulang sendiri dengan backoff). Perubahan dikumpulkan per vault selama 100 ms lalu dikirim hanya ke stream vault itu. Lebih dari 200 perubahan dalam satu jendela (impor besar) dikirim sebagai satu `resync`. Setelah koneksi `LISTEN` putus dan tersambung lagi, semua stream menerima `resync` karena notifikasi selama putus hilang.
+- **Stream.** `GET /api/vault/events?vault=<id>`: cookie sesi wajib (token MCP bukan sesi, jadi 401), vault harus milik pengguna (404 kalau bukan), cek same-origin seperti route lain. Event `ready`, `changes`, `resync`, dan `limit` (lebih dari 12 stream per pengguna per proses). Heartbeat tiap 20 detik; stream ditutup setelah 15 menit dan browser menyambung ulang, jadi sesi yang dicabut berhenti menerima event paling lama 15 menit kemudian.
+- **Browser.** Satu `EventSource` per tab (`src/components/workspace/live/`). Perubahan digabung (150 ms, paling sering sekali per detik) jadi satu refresh yang hanya mengambil yang terdampak. Echo dari simpanan tab itu sendiri dikenali dari `updated_at` yang sama dan dilewati. Catatan terbuka tanpa ketikan yang belum tersimpan langsung diganti dengan versi server. Kalau ada ketikan yang belum tersimpan, ketikan itu dipertahankan dan simpan dikirim saat itu juga, sehingga alur 409 (Keep mine / Load theirs) langsung bertanya. Catatan yang dihapus di tempat lain hilang dari tree dan tab-nya menulis bahwa catatan itu sudah tidak ada. Catatan yang terbuka di mode collab sudah mendapat perubahan lewat service collab.
+- **Putus dan tersembunyi.** Setelah stream putus, tab kembali online, atau tersembunyi lebih dari 5 menit (stream ditutup supaya hemat baterai), sambungan berikutnya melakukan satu refresh penuh, bukan memutar ulang event. Stream yang terus gagal disambung ulang dengan backoff sampai 60 detik, dan setelah tiga kegagalan workspace juga melakukan polling refresh penuh (30 sampai 120 detik) sampai stream jalan lagi.
 
 ### Di editor
 

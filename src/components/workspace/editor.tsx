@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { Compartment, EditorState, RangeSetBuilder, type Extension } from "@codemirror/state";
 import {
   Decoration,
@@ -386,6 +386,22 @@ const highlightDecorations = decorator(
   }),
 );
 
+/*
+ * live-sync: the parent remounts the editor when the server text replaces what it showed (a change
+ * made elsewhere). The caret, focus and scroll position are handed from the old view to the new one,
+ * clamped to the new text, so the update does not throw the reader back to the top.
+ */
+const REMOUNT_HANDOFF_MS = 1_500;
+const handoff = new Map<string, { anchor: number; head: number; focused: boolean; scroll: number; at: number }>();
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let e = el.parentElement; e; e = e.parentElement) {
+    const o = getComputedStyle(e).overflowY;
+    if ((o === "auto" || o === "scroll") && e.scrollHeight > e.clientHeight) return e;
+  }
+  return null;
+}
+/* end live-sync */
+
 export function Editor({ initial, label, onChange, noteNames, tagNames, exists, onOpenLink, onOpenTag, handleRef, extensions, notePath, noteId }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -753,6 +769,19 @@ export function Editor({ initial, label, onChange, noteNames, tagNames, exists, 
     });
 
     viewRef.current = view;
+    /* live-sync: pick up where the previous view of this note left off */
+    const prev = noteId ? handoff.get(noteId) : undefined;
+    if (noteId) handoff.delete(noteId);
+    if (prev && Date.now() - prev.at < REMOUNT_HANDOFF_MS) {
+      const len = view.state.doc.length;
+      view.dispatch({ selection: { anchor: Math.min(prev.anchor, len), head: Math.min(prev.head, len) } });
+      if (prev.focused) view.focus();
+      requestAnimationFrame(() => {
+        const sp = view.dom.isConnected ? scrollParent(view.dom) : null;
+        if (sp) sp.scrollTop = prev.scroll;
+      });
+    }
+    /* end live-sync */
     /* collab-editor */
     const releaseCollab = noteId ? bindCollab(view, noteId, collab.current) : () => {};
     /* end collab-editor */
@@ -764,6 +793,27 @@ export function Editor({ initial, label, onChange, noteNames, tagNames, exists, 
     // The editor is keyed by note id by the parent; `initial` only seeds it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* live-sync: record the caret, focus and scroll while the view is still in the page. A layout
+     effect's cleanup runs before React removes the DOM; by the time the view is destroyed it has
+     already lost focus and its scroll container. */
+  useLayoutEffect(
+    () => () => {
+      const view = viewRef.current;
+      if (!view || !noteId) return;
+      const sel = view.state.selection.main;
+      handoff.set(noteId, {
+        anchor: sel.anchor,
+        head: sel.head,
+        focused: view.hasFocus,
+        scroll: scrollParent(view.dom)?.scrollTop ?? 0,
+        at: Date.now(),
+      });
+    },
+    // noteId is fixed for a mounted editor (the parent keys it by note).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   // Keep the accessible name current when the note is renamed.
   useEffect(() => {

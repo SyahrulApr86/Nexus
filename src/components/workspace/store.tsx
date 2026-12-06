@@ -45,6 +45,7 @@ import { recordRecentNote } from "./search/recent-notes";
 /* collab-editor: live notes save through the collab service, not PATCH */
 import { setCollabHost, writeLive, type LeaveReason } from "./collab/session";
 import { rejoinText } from "./collab/mode";
+import type { RefreshPlan } from "@/lib/live/change"; // live-sync
 /* end collab-editor */
 
 /* ------------------------------------------------------------------ */
@@ -294,6 +295,8 @@ function writeJSON(key: string, value: unknown) {
 
 const SAVE_DELAY = 700;
 const RETRY_DELAY = 3000;
+/** live-sync: how many of this tab's latest save timestamps are kept per note to recognise echoes. */
+const OWN_SAVES_KEPT = 5;
 const PUBLISH_EVERY = 300;
 const DRAFT_PREFIX = "nexus-unsaved:";
 const KEEPALIVE_LIMIT = 60 * 1024;
@@ -518,6 +521,8 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
   const recoverRef = useRef<(id: string) => void>(() => {});
   // Optimistic concurrency: the server's updatedAt (and text) this device last saw for each note.
   const baseAt = useRef(new Map<string, string>());
+  /* live-sync: the updated_at (ms) of this tab's latest saves per note, so their echoes are skipped */
+  const ownSaves = useRef(new Map<string, number[]>());
   const serverText = useRef(new Map<string, string>());
   const conflicts = useRef(new Map<string, ConflictNote>()); // saves got 409: the note changed elsewhere
   const conflictToasts = useRef(new Map<string, number[]>());
@@ -803,6 +808,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
           const r = await api.save(id, p.content, base);
           force.current.delete(id);
           baseAt.current.set(id, r.updatedAt);
+          ownSaves.current.set(id, [...(ownSaves.current.get(id) ?? []), Date.parse(r.updatedAt)].slice(-OWN_SAVES_KEPT)); // live-sync
           const before = serverText.current.get(id);
           serverText.current.set(id, p.content);
           const was = before === undefined ? null : signals(before);
@@ -1412,6 +1418,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
     for (const id of Object.keys(notesRef.current)) void loadNote(id);
   }, [loadNote]);
 
+
   /**
    * Edits queued while a rename ran were based on the text from before its link rewrite. Fetch each
    * such note; when the server copy moved, merge both changes and take the server's updatedAt as the
@@ -1554,6 +1561,51 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       return next;
     });
   }, [dismissToast]);
+
+  /* live-sync: a change made elsewhere (MCP, another tab or device, an import); see live/live-sync.tsx */
+  // A save still in flight counts as this tab's: if someone else changed the note meanwhile, that
+  // save answers 409 and the conflict flow takes over.
+  const ownSaveRecent = useCallback(
+    (id: string, at: number | undefined) =>
+      savingNow.current.has(id) || (at !== undefined && (ownSaves.current.get(id) ?? []).includes(at)),
+    [],
+  );
+  const remoteChanged = useCallback(
+    (plan: RefreshPlan) => {
+      if (plan.signals) bumpSignals(true, true);
+      const reload = (id: string) =>
+        loadNote(id).then((fresh) => {
+          // Unsaved edits here and a newer version on the server: save now, so the 409 flow
+          // ("Keep mine" / "Load theirs") asks at once instead of at the next autosave.
+          if (fresh && pending.current.has(id) && fresh.updatedAt !== baseAt.current.get(id)) schedule(id, 0);
+          return fresh;
+        });
+      const ids = plan.notes === "all" ? Object.keys(notesRef.current) : plan.notes.filter((id) => id in notesRef.current);
+      for (const id of ids) void reload(id);
+      if (!plan.tree) return;
+      void refreshTree()
+        .then((t) => {
+          // A cached note missing from the fresh tree was deleted elsewhere. Confirmed by its own
+          // 404, its cached copy goes, so its tab says it no longer exists. Unsaved text is kept:
+          // its save answers 404 and offers "Save as new note".
+          const present = new Set(t.notes.map((n) => n.id));
+          for (const id of Object.keys(notesRef.current)) {
+            if (present.has(id) || pending.current.has(id) || savingNow.current.has(id) || gone.current.has(id) || deleted.current.has(id)) continue;
+            api.get(id).then(
+              () => void loadNote(id),
+              (err: unknown) => {
+                if (!(err instanceof ApiError) || err.status !== 404 || pending.current.has(id)) return;
+                forget([id]);
+                setNoteErrors((e) => ({ ...e, [id]: { status: 404, message: err.message } }));
+              },
+            );
+          }
+        })
+        .catch(() => {});
+    },
+    [refreshTree, bumpSignals, loadNote, schedule, forget],
+  );
+  /* end live-sync */
 
   /** "Save as new note" for a note deleted elsewhere while it had unsaved text. */
   const recoverDeleted = useCallback(
@@ -2082,6 +2134,8 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       peekFocusRequest,
       clearFocusRequest,
       switchVault, // vaults-ui
+      remoteChanged, // live-sync
+      ownSaveRecent, // live-sync
     }),
     [
       open, openView, openLink, openTag, back, forward, setMode, activate, focusGroupAt, closeTab, closeOthers,
@@ -2090,6 +2144,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       setSort, setExpanded, setDrawer, setSettingsOpen, searchFor, reveal, importFiles, exportVault, setTheme,
       logout, notify, dismissToast, bump, peekFocusRequest, clearFocusRequest,
       switchVault, // vaults-ui
+      remoteChanged, ownSaveRecent, // live-sync
     ],
   );
 
