@@ -37,6 +37,7 @@ import { api } from "./api";
 import { blockTargetAt, extractBlockIds, newBlockId } from "@/lib/markdown/blocks";
 import { extractHeadings } from "@/lib/markdown/parse";
 import { onFragment, parseFragment, queueFragment, takeFragment } from "@/lib/markdown/fragment-nav";
+import { consumeJump, onJump, revealMatchInEditor } from "./search/jump";
 /* end render */
 /* attachments-ui: paste and drop uploads, image previews, attachment links */
 import { useAttachments } from "./attachments/context";
@@ -493,6 +494,23 @@ export function Editor({ initial, label, onChange, noteNames, tagNames, exists, 
     };
   }, [noteId]);
   /* end render */
+  // A search hit that opened this note: select the first match of the query's terms.
+  useEffect(() => {
+    let timer = 0;
+    const show = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const view = viewRef.current;
+        if (view) consumeJump(noteId, (terms) => revealMatchInEditor(view, terms));
+      }, 0);
+    };
+    show();
+    const off = onJump(show);
+    return () => {
+      off();
+      window.clearTimeout(timer);
+    };
+  }, [noteId]);
 
   useEffect(() => {
     if (!host.current) return;

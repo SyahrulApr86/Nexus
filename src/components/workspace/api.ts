@@ -10,7 +10,22 @@ export type FullNote = NoteRef & {
   updatedAt: string;
   backlinks: Backlink[];
 };
-export type SearchHit = NoteRef & { snippet: string };
+/** Mirrors SearchHit in src/lib/search.ts: snippets carry << >> around each match. */
+export type SearchHit = NoteRef & { snippet: string; snippets: string[]; matchCount: number; updatedAt: string };
+export type SearchSort = "relevance" | "modified" | "created" | "name";
+/** Mirrors SearchResult in src/lib/search.ts (GET /api/search). */
+export type SearchResult = {
+  hits: SearchHit[];
+  /** Another page exists at offset + limit. */
+  hasMore: boolean;
+  /** The whole query respelled, for "Did you mean …?", or null. */
+  suggestion: string | null;
+  /** The hits came from the typo-tolerant fallback. */
+  fuzzy: boolean;
+  /** Positive words and phrases of the query, for highlights and jump-to-match. */
+  terms: string[];
+};
+export type SearchOptions = { sort?: SearchSort; offset?: number; limit?: number };
 export type TagCount = { tag: string; count: number };
 export type GraphData = {
   nodes: (NoteRef & { tags: string[]; ghost: boolean })[];
@@ -186,6 +201,111 @@ function importBody(files: File[]) {
   return fd;
 }
 
+/**
+ * The search answer in the SearchResult shape. A server from before paging answered with a bare
+ * array of { id, path, name, snippet }; it is wrapped (one page, terms taken from the plain words of
+ * the query) so a client that updates first keeps working.
+ */
+export function normalizeSearch(data: unknown, q: string): SearchResult {
+  if (Array.isArray(data)) {
+    return {
+      hits: data.map((h: Partial<SearchHit> & NoteRef) => ({
+        ...h,
+        snippet: h.snippet ?? "",
+        snippets: h.snippets ?? (h.snippet ? [h.snippet] : []),
+        matchCount: h.matchCount ?? 0,
+        updatedAt: h.updatedAt ?? "",
+      })),
+      hasMore: false,
+      suggestion: null,
+      fuzzy: false,
+      terms: plainTerms(q),
+    };
+  }
+  const r = (data ?? {}) as Partial<SearchResult>;
+  return {
+    hits: (r.hits ?? []).map((h) => ({ ...h, snippets: h.snippets ?? (h.snippet ? [h.snippet] : []), matchCount: h.matchCount ?? 0 })),
+    hasMore: !!r.hasMore,
+    suggestion: r.suggestion || null,
+    fuzzy: !!r.fuzzy,
+    // The engine's terms as they are: [] means the query has no positive text terms.
+    terms: Array.isArray(r.terms) ? r.terms : plainTerms(q),
+  };
+}
+
+/**
+ * Plain words and quoted phrases of a query: no operators (with their quoted or bracketed values),
+ * properties, regexes, exclusions, tags or OR, and nothing inside an excluded or operator group.
+ * Only the answer of an older server, which sends no terms, needs this.
+ */
+export function plainTerms(q: string): string[] {
+  const out: string[] = [];
+  // One entry per open bracket: true when its contents are skipped (-(…) or op:(…)).
+  const groups: boolean[] = [];
+  const n = q.length;
+  const space = (c: string | undefined) => c !== undefined && /\s/.test(c);
+  /** Index after the `"…"` that starts at `i` (an unclosed quote runs to the end). */
+  const afterQuote = (i: number) => {
+    const close = q.indexOf('"', i + 1);
+    return close === -1 ? n : close + 1;
+  };
+  let i = 0;
+  while (i < n) {
+    if (space(q[i])) {
+      i++;
+      continue;
+    }
+    if (q[i] === ")") {
+      groups.pop();
+      i++;
+      continue;
+    }
+    let neg = false;
+    while (q[i] === "-") {
+      neg = true;
+      i++;
+    }
+    if (i >= n) break;
+    const skip = neg || groups.some(Boolean);
+    const c = q[i];
+    if (c === "(") {
+      groups.push(skip);
+      i++;
+    } else if (c === '"') {
+      const close = q.indexOf('"', i + 1);
+      const phrase = q.slice(i + 1, close === -1 ? n : close).trim();
+      if (!skip && phrase) out.push(phrase.toLowerCase());
+      i = close === -1 ? n : close + 1;
+    } else if (c === "[") {
+      // [prop], [prop:value], [prop:"two words"], [prop:(a OR b)]: up to the closing bracket.
+      let j = i + 1;
+      while (j < n && q[j] !== "]") j = q[j] === '"' ? afterQuote(j) : j + 1;
+      i = j + 1;
+    } else if (c === "/") {
+      // /regex/, spaces included.
+      const close = q.indexOf("/", i + 1);
+      i = close === -1 ? n : close + 1;
+    } else {
+      let j = i;
+      while (j < n && !space(q[j]) && q[j] !== "(" && q[j] !== ")" && q[j] !== '"') j++;
+      const word = q.slice(i, j);
+      i = j;
+      if (/:-*$/.test(word)) {
+        // An operator whose value is quoted or a group: line:"a b", line:-(a b).
+        if (q[j] === '"') i = afterQuote(j);
+        else if (q[j] === "(") {
+          groups.push(true);
+          i = j + 1;
+        }
+        continue;
+      }
+      if (skip || !word || word.toLowerCase() === "or" || word.startsWith("#") || word.includes(":")) continue;
+      out.push(word.toLowerCase());
+    }
+  }
+  return [...new Set(out)];
+}
+
 export type VaultSummary = { id: string; name: string; createdAt: string; isDefault: boolean; notes: number };
 export type ShareLink = { id: string; noteId: string; createdAt: string; expiresAt: string | null };
 
@@ -207,7 +327,13 @@ export const api = {
       method: "POST",
       body: json({ target, create, content }),
     }),
-  search: (q: string) => req<SearchHit[]>(`/api/search?q=${encodeURIComponent(q)}`),
+  search: async (q: string, opts: SearchOptions = {}): Promise<SearchResult> => {
+    const p = new URLSearchParams({ q });
+    if (opts.sort && opts.sort !== "relevance") p.set("sort", opts.sort);
+    if (opts.offset) p.set("offset", String(opts.offset));
+    if (opts.limit) p.set("limit", String(opts.limit));
+    return normalizeSearch(await req<unknown>(`/api/search?${p}`), q);
+  },
   tags: () => req<TagCount[]>("/api/tags"),
   byTag: (tag: string) => req<NoteRef[]>(`/api/tags?tag=${encodeURIComponent(tag)}`),
   graph: () => req<GraphData>("/api/graph"),

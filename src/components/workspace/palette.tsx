@@ -4,37 +4,21 @@ import { useId, useMemo, useState } from "react";
 import { CornerDownLeft, FileText, Plus, Search, SquareTerminal } from "lucide-react";
 import type { TreeNote } from "./api";
 import { Modal, Shortcut } from "./ui";
+import { findFirstMatch } from "./search/fold";
+import { prepare, prepareNotes, rankNotes, score, tokenize } from "./search/fuzzy";
+import { readRecentNotes } from "./search/recent-notes";
 
 export type Command = { id: string; label: string; shortcut?: string; run: () => void };
 
-/** Subsequence fuzzy match; lower score = better, null = no match. */
-function fuzzy(query: string, text: string): number | null {
-  const q = query.toLowerCase().trim();
-  const t = text.toLowerCase();
-  if (!q) return 0;
-  const direct = t.indexOf(q);
-  if (direct !== -1) return direct;
-  let ti = 0;
-  let gaps = 0;
-  for (const ch of q) {
-    const found = t.indexOf(ch, ti);
-    if (found === -1) return null;
-    gaps += found - ti;
-    ti = found + 1;
-  }
-  return 100 + gaps;
-}
-
-/** The query's first direct occurrence in the name, set in the search-hit colour. */
+/** The query's first occurrence in the name (accents and case ignored), set in the search-hit colour. */
 function Hit({ text, q }: { text: string; q: string }) {
-  const t = q.trim();
-  const at = t ? text.toLowerCase().indexOf(t.toLowerCase()) : -1;
-  if (at < 0) return <>{text}</>;
+  const m = findFirstMatch(text, [q.trim(), ...q.trim().split(/\s+/)]);
+  if (!m) return <>{text}</>;
   return (
     <>
-      {text.slice(0, at)}
-      <span className="text-mark-ink">{text.slice(at, at + t.length)}</span>
-      {text.slice(at + t.length)}
+      {text.slice(0, m.from)}
+      <span className="text-mark-ink">{text.slice(m.from, m.to)}</span>
+      {text.slice(m.to)}
     </>
   );
 }
@@ -73,27 +57,28 @@ export function Palette({
   const [sel, setSel] = useState(0);
   const listId = useId();
 
+  // Folded once per palette: ranking then costs a few string scans per note and keystroke.
+  const prepared = useMemo(() => (mode === "notes" ? prepareNotes(notes) : []), [mode, notes]);
+  const [recent] = useState(readRecentNotes);
+
   const items: Item[] = useMemo(() => {
     if (mode === "commands") {
+      const tokens = tokenize(q);
       return commands
-        .map((cmd) => ({ kind: "cmd" as const, id: `c-${cmd.id}`, cmd, score: fuzzy(q, cmd.label) }))
+        .map((cmd) => ({ kind: "cmd" as const, id: `c-${cmd.id}`, cmd, score: score(tokens, prepare(cmd.label)) }))
         .filter((x): x is Extract<Item, { kind: "cmd" }> => x.score !== null)
-        .sort((a, b) => a.score - b.score);
+        .sort((a, b) => b.score - a.score);
     }
-    const scored = notes
-      .map((note) => ({
-        kind: "note" as const,
-        id: `n-${note.id}`,
-        note,
-        score: Math.min(fuzzy(q, note.name) ?? 1e9, (fuzzy(q, note.path) ?? 1e9) + 50),
-      }))
-      .filter((x) => x.score < 1e9)
-      .sort((a, b) => a.score - b.score || +new Date(b.note.updatedAt) - +new Date(a.note.updatedAt))
-      .slice(0, 50);
+    const scored = rankNotes(prepared, q, recent, 50).map((r) => ({
+      kind: "note" as const,
+      id: `n-${r.note.id}`,
+      note: r.note,
+      score: r.score,
+    }));
     const t = q.trim();
     const exact = notes.some((n) => n.name.toLowerCase() === t.toLowerCase() || n.path.toLowerCase() === t.toLowerCase());
     return t && !exact ? [...scored, { kind: "create" as const, id: "create", name: t }] : scored;
-  }, [mode, q, notes, commands]);
+  }, [mode, q, notes, prepared, recent, commands]);
 
   const choose = (item: Item | undefined, newTab = false) => {
     if (!item) return;
@@ -111,7 +96,9 @@ export function Palette({
       ? `${items.length} ${items.length === 1 ? "command" : "commands"}`
       : q.trim()
         ? `${notesShown} ${notesShown === 1 ? "match" : "matches"}`
-        : "Recently edited";
+        : recent.length
+          ? "Recent notes"
+          : "Recently edited";
 
   return (
     <Modal label={mode === "notes" ? "Quick switcher" : "Command palette"} onClose={onClose} className="max-w-[640px]" placement="top">

@@ -6,6 +6,7 @@ import { toggleTask, toggleTaskAt } from "@/lib/markdown/tasks";
 import { hydrateEmbeds, type EmbedLoader } from "@/lib/markdown/embeds-client";
 import { renderMermaid } from "@/lib/markdown/mermaid-client";
 import { renderMath } from "@/lib/markdown/math-client";
+import { consumeJump, onJump, revealMatchInElement } from "./search/jump";
 import { findFragment, onFragment, parseFragment, queueFragment, revealElement, takeFragment, type Fragment } from "@/lib/markdown/fragment-nav";
 import { api } from "./api";
 import type { AttachmentLookup } from "@/lib/markdown/attachments";
@@ -163,6 +164,16 @@ export function Reader({
     };
     show();
     return onFragment(show);
+  }, [html, noteId]);
+
+  // A search hit that opened this note: scroll to and select the first match of the query's terms.
+  useEffect(() => {
+    const show = () => {
+      const root = ref.current;
+      if (root) consumeJump(noteId, (terms) => revealMatchInElement(root, terms));
+    };
+    show();
+    return onJump(show);
   }, [html, noteId]);
 
   // Redraw diagrams in the new theme's colours.

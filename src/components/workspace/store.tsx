@@ -41,6 +41,7 @@ import { exportActiveVault } from "./vaults-export";
 import type { AttachmentView } from "./attachments/model";
 import { AttachmentsProvider } from "./attachments/context";
 /* end attachments-ui */
+import { recordRecentNote } from "./search/recent-notes";
 /* collab-editor: live notes save through the collab service, not PATCH */
 import { setCollabHost, writeLive, type LeaveReason } from "./collab/session";
 import { rejoinText } from "./collab/mode";
@@ -1140,6 +1141,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
   const open = useCallback(
     async (id: string, target: OpenTarget = "current", mode: NoteMode = "edit", opts?: { focus?: FocusRequest["target"] }) => {
       navSeq.current++;
+      recordRecentNote(id);
       const fromDrawer = drawerRef.current !== null;
       setDrawer(null);
       void loadNote(id); // a cached note shows at once and refreshes in the background
