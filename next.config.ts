@@ -87,6 +87,9 @@ const nextConfig: NextConfig = {
         source: "/api/:path((?!attachments/file$).*)",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
+      // Last match wins: the live event stream also needs no-transform, or Next's gzip (and a CDN)
+      // buffers it and events arrive late or never (src/app/api/vault/events/route.ts).
+      { source: "/api/vault/events", headers: [{ key: "Cache-Control", value: "private, no-cache, no-store, no-transform" }] },
       // Last match wins: attachment files get the sandbox policy instead of the page policy.
       { source: "/api/attachments/file", headers: [{ key: "Content-Security-Policy", value: ATTACHMENT_CSP }] },
       // Files served from a public share link: same sandbox, and never leak the share URL as a referrer.
