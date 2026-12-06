@@ -1,7 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { getAuth } from "@/lib/auth";
 import { db } from "@/db";
 import { vault } from "@/db/schema";
@@ -25,7 +25,13 @@ export async function getSessionUser() {
   return s?.user ?? null;
 }
 
-/** Returns the user's first vault, creating "My Vault" on first use. */
+/**
+ * Returns the user's first vault, creating "My Vault" on first use.
+ *
+ * The workspace fires several API requests at once on a new account's first load, and each one
+ * lands here. A per-user transaction-level advisory lock makes them take turns, so only the first
+ * creates the vault and the rest find it (before, each request created its own "My Vault").
+ */
 export async function getDefaultVaultId(userId: string): Promise<string> {
   const [existing] = await db
     .select({ id: vault.id })
@@ -34,11 +40,18 @@ export async function getDefaultVaultId(userId: string): Promise<string> {
     .orderBy(asc(vault.createdAt))
     .limit(1);
   if (existing) return existing.id;
-  const [created] = await db
-    .insert(vault)
-    .values({ ownerId: userId, name: "My Vault" })
-    .returning({ id: vault.id });
-  return created.id;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`default-vault:${userId}`}, 0))`);
+    const [found] = await tx
+      .select({ id: vault.id })
+      .from(vault)
+      .where(eq(vault.ownerId, userId))
+      .orderBy(asc(vault.createdAt))
+      .limit(1);
+    if (found) return found.id;
+    const [created] = await tx.insert(vault).values({ ownerId: userId, name: "My Vault" }).returning({ id: vault.id });
+    return created.id;
+  });
 }
 
 /* ------------------------------------------------------------------ */
