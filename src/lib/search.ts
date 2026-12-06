@@ -30,7 +30,7 @@ export { MAX_QUERY_LENGTH, MAX_REGEX_LENGTH, parseQuery, termsOf, type QueryNode
  *                     trigram GIN index, for infix words, matchCount and the typo fallback.
  *
  * A word matches at one of three levels; a note's tier is the best level its positive words reach,
- * and results are ordered by tier first (prefix > stem > infix), then by ts_rank_cd over the weighted
+ * and results are ordered by tier first (prefix > stem > infix), then by ts_rank over the weighted
  * vector, an exact-name boost and a small recency term:
  *   0 strict  search @@ to_tsquery('nexus_simple', 'word:*')      prefix, accent-insensitive
  *   1 stem    search_stem @@ to_tsquery('nexus_english' | 'nexus_indonesian', 'word')
@@ -61,8 +61,11 @@ const FEW_HITS = 2;
 const MAX_SNIPPETS = 3;
 const MATCH_COUNT_WORDS = 8;
 /** ts_headline joins fragments with this (a private-use character), so they can be split again. */
-const FRAGMENT_SEP = "";
-const HEADLINE_OPTS = `MaxFragments=${MAX_SNIPPETS}, MaxWords=20, MinWords=8, StartSel=<<, StopSel=>>, FragmentDelimiter=${FRAGMENT_SEP}`;
+const FRAGMENT_SEP = "\uE000";
+/** Snippet match markers (control characters, so they never collide with markdown). */
+export const MARK_START = "\u0002";
+export const MARK_STOP = "\u0003";
+const HEADLINE_OPTS = `MaxFragments=${MAX_SNIPPETS}, MaxWords=20, MinWords=8, StartSel=${MARK_START}, StopSel=${MARK_STOP}, FragmentDelimiter=${FRAGMENT_SEP}`;
 
 const SIMPLE = sql.raw(`'public.nexus_simple'::regconfig`);
 const ENGLISH = sql.raw(`'public.nexus_english'::regconfig`);
@@ -80,9 +83,9 @@ export type SearchHit = {
   id: string;
   path: string;
   name: string;
-  /** First fragment, matches wrapped in << >>; "" without text terms. */
+  /** First fragment, matches wrapped in MARK_START (U+0002) / MARK_STOP (U+0003); "" without text terms. */
   snippet: string;
-  /** Up to 3 fragments with << >> marks; [] without text terms. */
+  /** Up to 3 fragments marked like `snippet`; [] without text terms. */
   snippets: string[];
   /** Approximate occurrences of the positive terms in name and content. */
   matchCount: number;
@@ -224,6 +227,40 @@ function caseSensitivePattern(words: string[]): string {
   return `(^|[^[:alnum:]_])${words.join("[^[:alnum:]_]+")}`;
 }
 
+/** A plain word of 3+ characters (not content:, not match-case:) also matches inside words. */
+function hasInfixArm(node: Extract<QueryNode, { type: "text" }>): boolean {
+  return !node.caseSensitive && node.words.length === 1 && node.field !== "content" && wordLength(node.words[0]) >= 3;
+}
+
+/**
+ * True when every note that needs the infix level to match ranks in tier 2: OR appears only
+ * between plain words, so a note whose positive words all match strictly (or all by stem) already
+ * matches without the infix level. Exclusions and line:/task:/section: never use the infix level.
+ */
+function infixOnlyInTier2(node: QueryNode): boolean {
+  switch (node.type) {
+    case "and":
+      return node.children.every(infixOnlyInTier2);
+    case "or":
+      return node.children.every((c) => c.type === "text");
+    default:
+      return true;
+  }
+}
+
+/** True when some positive top-level word has an infix arm (else level 1 and 2 are the same). */
+function usesInfix(node: QueryNode): boolean {
+  switch (node.type) {
+    case "text":
+      return hasInfixArm(node);
+    case "and":
+    case "or":
+      return node.children.some(usesInfix);
+    default:
+      return false;
+  }
+}
+
 function textCondition(node: Extract<QueryNode, { type: "text" }>, level: Level): SQL {
   const strict = strictMatch(strictSource(node));
   if (node.caseSensitive) {
@@ -232,13 +269,39 @@ function textCondition(node: Extract<QueryNode, { type: "text" }>, level: Level)
   }
   if (level === 0) return strict;
   const parts = [strict, sql`${note.searchStem} @@ ${stemQuery(stemSource(node))}`];
-  if (level === 2 && node.words.length === 1 && node.field !== "content" && wordLength(node.words[0]) >= 3) {
-    parts.push(sql`${note.searchFold} like ${foldedContains(node.words[0])}`);
-  }
+  if (level === 2 && hasInfixArm(node)) parts.push(sql`${note.searchFold} like ${foldedContains(node.words[0])}`);
   return sql`(${sql.join(parts, sql` or `)})`;
 }
 
-/** EXISTS over the units of the content (lines, task lines or sections) matching `child`. */
+/**
+ * The body as stored folded (lowercase, no accents): search_fold without its first line (the name).
+ * Per-unit operators split this instead of the raw content: nexus_simple would fold it anyway, and
+ * a cheap strpos() on the folded unit can skip most units before any to_tsvector().
+ */
+const foldedBody = sql`substr(${note.searchFold}, strpos(${note.searchFold}, chr(10)) + 1)`;
+
+/** A strpos() test every unit matching `node` passes (a superset of the prefix match); null if none. */
+function unitPrefilter(node: QueryNode): SQL | null {
+  switch (node.type) {
+    case "text":
+      return sql.join(
+        node.words.map((w) => sql`strpos(u.unit, ${fold(w)}) > 0`),
+        sql` and `,
+      );
+    case "and": {
+      const parts = node.children.map(unitPrefilter).filter((p): p is SQL => p !== null);
+      return parts.length ? sql`(${sql.join(parts, sql` and `)})` : null;
+    }
+    case "or": {
+      const parts = node.children.map(unitPrefilter);
+      return parts.every((p): p is SQL => p !== null) ? sql`(${sql.join(parts as SQL[], sql` or `)})` : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** EXISTS over the units of the body (lines, task lines or sections) matching `child`. */
 function unitCondition(
   units: SQL,
   child: QueryNode | null,
@@ -248,6 +311,8 @@ function unitCondition(
   const text = opts.strip ? sql`regexp_replace(u.unit, ${opts.strip}, '')` : sql`u.unit`;
   const conds: SQL[] = [];
   if (opts.filter) conds.push(opts.filter);
+  const prefilter = child && unitPrefilter(child);
+  if (prefilter) conds.push(prefilter);
   if (perUnit) {
     // A unit without any word (blank line, "---") never matches, so line:-x skips blank lines.
     conds.push(sql`length(to_tsvector(${SIMPLE}, ${text})) > 0 and to_tsvector(${SIMPLE}, ${text}) @@ ${tsq(SIMPLE, perUnit)}`);
@@ -277,18 +342,21 @@ function toCondition(node: QueryNode, level: Level): SQL {
     case "file":
       return sql`public.nexus_fold(${note.name}) like ${foldedContains(node.value)}`;
     case "path":
-      return sql`${note.path} ilike ${`%${escapeLike(node.value)}%`}`;
+      // A value ending in "/" is a folder: the path starts with it. Otherwise the path contains it.
+      return node.value.endsWith("/")
+        ? sql`${note.path} ilike ${`${escapeLike(node.value)}%`}`
+        : sql`${note.path} ilike ${`%${escapeLike(node.value)}%`}`;
     case "tag":
       return sql`exists (select 1 from ${tag} where ${tag.noteId} = ${note.id} and (${tag.tag} = ${node.value} or ${tag.tag} like ${`${escapeLike(node.value)}/%`}))`;
     case "line":
-      return unitCondition(sql`string_to_table(${note.content}, chr(10))`, node.child);
+      return unitCondition(sql`string_to_table(${foldedBody}, chr(10))`, node.child);
     case "task":
-      return unitCondition(sql`string_to_table(${note.content}, chr(10))`, node.child, {
+      return unitCondition(sql`string_to_table(${foldedBody}, chr(10))`, node.child, {
         filter: sql`u.unit ~ ${TASK_PREFIX} and substring(u.unit from ${String.raw`^\s*(?:[-*+]|[0-9]+[.)])\s+(\[.\])`}) ~ ${TASK_STATUS[node.status]}`,
         strip: TASK_PREFIX,
       });
     case "section":
-      return unitCondition(sql`regexp_split_to_table(${note.content}, ${SECTION_SPLIT})`, node.child);
+      return unitCondition(sql`regexp_split_to_table(${foldedBody}, ${SECTION_SPLIT})`, node.child);
     case "prop":
       return propCondition(node);
     case "regex":
@@ -302,6 +370,68 @@ function toCondition(node: QueryNode, level: Level): SQL {
         node.children.map((c) => toCondition(c, level)),
         node.type === "and" ? sql` and ` : sql` or `,
       )})`;
+  }
+}
+
+/**
+ * A set of note ids (a superset of the matches of `node`) built only from index-backed lookups:
+ * GIN on search/search_stem, trigram on search_fold and the folded name, the tag index. AND becomes
+ * INTERSECT, OR becomes UNION; a node no index can narrow (negation, path:, properties, regex)
+ * returns null and does not restrict. The planner does not price detoasting a tsvector or the folded
+ * text per row, so with the whole condition in one WHERE it scans every note of the vault even for a
+ * rare word; feeding it this id set first keeps rare words fast. The arms have no vault filter (that
+ * would tempt the planner back to the vault index); the outer query applies it. `exact` means the
+ * set is exactly the matches (no re-check needed), not just a superset.
+ */
+type Candidates = { ids: SQL; exact: boolean };
+
+function candidates(node: QueryNode, vaultId: string, infix: boolean): Candidates | null {
+  const ids = (cond: SQL) => sql`select ${note.id} from ${note} where ${cond}`;
+  switch (node.type) {
+    case "text": {
+      const arms = [ids(strictMatch(strictSource(node)))];
+      if (!node.caseSensitive) {
+        arms.push(ids(sql`${note.searchStem} @@ ${stemQuery(stemSource(node))}`));
+        if (infix && hasInfixArm(node)) arms.push(ids(sql`${note.searchFold} like ${foldedContains(node.words[0])}`));
+      }
+      // The arms are exactly textCondition() at that level; match-case: also needs its regex.
+      return { ids: sql.join(arms, sql` union `), exact: !node.caseSensitive };
+    }
+    case "file":
+      return { ids: ids(sql`public.nexus_fold(${note.name}) like ${foldedContains(node.value)}`), exact: true };
+    case "tag":
+      return {
+        ids: sql`select ${tag.noteId} from ${tag} where ${tag.vaultId} = ${vaultId} and (${tag.tag} = ${node.value} or ${tag.tag} like ${`${escapeLike(node.value)}/%`})`,
+        exact: true,
+      };
+    case "line":
+    case "section": {
+      const required = requiredSource(node.child);
+      return required ? { ids: ids(strictMatch(required)), exact: false } : null;
+    }
+    case "task": {
+      const required = node.child && requiredSource(node.child);
+      return required ? { ids: ids(strictMatch(required)), exact: false } : null;
+    }
+    case "and": {
+      const all = node.children.map((c) => candidates(c, vaultId, infix));
+      const parts = all.filter((c): c is Candidates => c !== null);
+      if (!parts.length) return null;
+      return {
+        ids: sql.join(parts.map((p) => sql`(${p.ids})`), sql` intersect `),
+        exact: parts.length === all.length && parts.every((p) => p.exact),
+      };
+    }
+    case "or": {
+      const parts = node.children.map((c) => candidates(c, vaultId, infix));
+      if (!parts.every((c): c is Candidates => c !== null)) return null;
+      return {
+        ids: sql.join((parts as Candidates[]).map((p) => sql`(${p.ids})`), sql` union `),
+        exact: (parts as Candidates[]).every((p) => p.exact),
+      };
+    }
+    default:
+      return null;
   }
 }
 
@@ -368,7 +498,7 @@ export async function search(vaultId: string, q: string, opts: SearchOptions = {
   const ast = parseQuery(query);
   const page = { sort, offset, limit };
 
-  const first = await guarded(ast, (tx) => runPage(tx, vaultId, ast, page));
+  const first = await guarded(ast, (tx) => rankedPage(tx, vaultId, ast, page));
   const result: SearchResult = { ...first, suggestion: null, fuzzy: false, terms: termsOf(ast) };
   if (offset > 0 || first.hits.length > FEW_HITS || !ast) return result;
 
@@ -376,7 +506,7 @@ export async function search(vaultId: string, q: string, opts: SearchOptions = {
   const corrected = await suggestQuery(vaultId, query, ast);
   if (!corrected) return result;
   const correctedAst = parseQuery(corrected);
-  const second = await guarded(correctedAst, (tx) => runPage(tx, vaultId, correctedAst, page)).catch(() => null);
+  const second = await guarded(correctedAst, (tx) => rankedPage(tx, vaultId, correctedAst, page)).catch(() => null);
   if (!second || second.hits.length <= first.hits.length) return result;
   if (first.hits.length === 0) {
     return { ...second, suggestion: corrected, fuzzy: true, terms: termsOf(correctedAst) };
@@ -389,6 +519,10 @@ async function guarded<T>(ast: QueryNode | null, fn: (tx: Tx) => Promise<T>): Pr
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql.raw(`set local statement_timeout = '${SEARCH_TIMEOUT}'`));
+      // The planner does not price detoasting a tsvector or the folded text per row, so it picks a
+      // sequential scan over the GIN/trigram indexes even for rare words. Index paths are always
+      // available for word terms; a query with none (e.g. only a regex) still scans.
+      await tx.execute(sql.raw(`set local enable_seqscan = off`));
       await validateRegexes(tx, ast);
       return fn(tx);
     });
@@ -416,6 +550,7 @@ type PageRow = {
   snippet: string | null;
   infix_window: string | null;
   match_count: number | string | null;
+  tier: number | null;
 };
 
 function toIso(v: string | Date): string {
@@ -424,12 +559,32 @@ function toIso(v: string | Date): string {
   return new Date(`${v.replace(" ", "T")}Z`).toISOString();
 }
 
-async function runPage(
+/**
+ * One page. By relevance, infix-only matches rank last (tier 2), and the infix arm is the costly
+ * one on common words (a trigram recheck of every note's folded text). So the page is first built
+ * without it; when that already fills the page and the row after it is still tier 0 or 1, no infix
+ * match could have made it onto the page and the result is final.
+ */
+async function rankedPage(
   tx: Tx,
   vaultId: string,
   ast: QueryNode | null,
   page: Required<SearchOptions>,
 ): Promise<{ hits: SearchHit[]; hasMore: boolean }> {
+  if (page.sort === "relevance" && ast && usesInfix(ast) && infixOnlyInTier2(ast)) {
+    const quick = await runPage(tx, vaultId, ast, page, false);
+    if (quick.hasMore && quick.nextTier !== null && quick.nextTier <= 1) return quick;
+  }
+  return runPage(tx, vaultId, ast, page, true);
+}
+
+async function runPage(
+  tx: Tx,
+  vaultId: string,
+  ast: QueryNode | null,
+  page: Required<SearchOptions>,
+  infix: boolean,
+): Promise<{ hits: SearchHit[]; hasMore: boolean; nextTier: number | null }> {
   const scope: SQL[] = [sql`${note.vaultId} = ${vaultId}`];
   if (ast && needsLineScan(ast)) {
     // Bounded: only the most recently edited notes are split into lines or sections.
@@ -437,7 +592,18 @@ async function runPage(
       sql`${note.id} in (select r.id from ${note} as r where r.vault_id = ${vaultId} order by r.updated_at desc limit ${MAX_LINE_SCAN})`,
     );
   }
-  if (ast) scope.push(sql`(${toCondition(ast, 2)})`);
+  const cand = ast && candidates(ast, vaultId, infix);
+  // The candidates come first, behind a fence ("offset 0"): otherwise the planner may test the full
+  // condition on every note of the vault before joining. The subquery keeps the table's name, so
+  // the condition's column references (and correlated tag lookups) still resolve.
+  // An exact set has nothing left to test, and then the plain join plans better (in parallel).
+  const from =
+    cand && !cand.exact
+      ? sql`(select * from ${note} where ${note.vaultId} = ${vaultId} and ${note.id} in (${cand.ids}) offset 0) as ${note}`
+      : sql`${note}`;
+  if (cand?.exact) scope.push(sql`${note.id} in (${cand.ids})`);
+  // An exact candidate set needs no re-check (which would detoast every candidate's vectors again).
+  if (ast && !cand?.exact) scope.push(sql`(${toCondition(ast, infix ? 2 : 1)})`);
   const where = sql.join(scope, sql` and `);
 
   const texts = positiveTexts(ast);
@@ -448,16 +614,21 @@ async function runPage(
 
   let order: SQL;
   let rankCols = sql``;
+  let tierJoin = sql``;
   if (page.sort === "modified") order = sql`${note.updatedAt} desc, ${note.path} asc`;
   else if (page.sort === "created") order = sql`${note.createdAt} desc, ${note.path} asc`;
   else if (page.sort === "name") order = sql`lower(${note.name}) asc, ${note.path} asc`;
   else if (hq && sq) {
     const joined = texts.map((t) => t.words.join(" ")).join(" ");
-    rankCols = sql`, case when ${strictMatch(hq)} then 0 when ${note.searchStem} @@ ${stemQuery(sq)} then 1 else 2 end as tier,
-      ts_rank_cd(${note.search}, ${tsq(SIMPLE, hq)}, 32)
-        + 0.5 * ts_rank_cd(${note.searchStem}, ${stemQuery(sq)}, 32)
+    // The tier comes from a lateral (below); only the vector that matched is ranked. ts_rank, not
+    // ts_rank_cd: the cover density pass costs as much again on common words, and the tier and the
+    // A-D weights already carry most of the ordering.
+    rankCols = sql`, t.tier,
+      case t.tier when 0 then ts_rank(${note.search}, ${tsq(SIMPLE, hq)}, 32)
+        when 1 then 0.5 * ts_rank(${note.searchStem}, ${stemQuery(sq)}, 32) else 0 end
         + case when public.nexus_fold(${note.name}) = ${fold(joined)} then 1 else 0 end
         + 0.01 / (1 + extract(epoch from (now() - ${note.updatedAt})) / 86400) as score`;
+    tierJoin = sql`cross join lateral (select case when ${strictMatch(hq)} then 0 when ${note.searchStem} @@ ${stemQuery(sq)} then 1 else 2 end as tier) as t`;
     order = sql`tier asc, score desc, ${note.updatedAt} desc, ${note.path} asc`;
   } else if (hasText) {
     order = sql`${note.updatedAt} desc, ${note.path} asc`;
@@ -479,16 +650,18 @@ async function runPage(
     const flags = caseSensitive ? "" : "i";
     layers.push({
       name: "h4",
-      expr: sql`regexp_replace(substr(p.content, greatest(regexp_instr(p.content, ${source}, 1, 1, 0, ${flags}) - 80, 1), 240), ${source}, '<<\\&>>', ${`${flags}g`})`,
+      expr: sql`regexp_replace(substr(p.content, greatest(regexp_instr(p.content, ${source}, 1, 1, 0, ${flags}) - 80, 1), 240), ${source}, ${`${MARK_START}\\&${MARK_STOP}`}, ${`${flags}g`})`,
     });
   }
   const laterals: SQL[] = [];
   let prev: string | null = null;
   for (const layer of layers) {
     const expr: SQL = prev
-      ? sql`case when strpos(${sql.raw(prev)}.s, '<<') > 0 then ${sql.raw(prev)}.s else ${layer.expr} end`
+      ? sql`case when strpos(${sql.raw(prev)}.s, chr(2)) > 0 then ${sql.raw(prev)}.s else ${layer.expr} end`
       : layer.expr;
-    laterals.push(sql`left join lateral (select ${expr} as s) as ${sql.raw(layer.name)} on true`);
+    // "offset 0" keeps each layer a separate subquery: inlined, every later layer would repeat the
+    // earlier ts_headline() calls (twice per layer), doubling the work with each layer.
+    laterals.push(sql`left join lateral (select ${expr} as s offset 0) as ${sql.raw(layer.name)} on true`);
     prev = layer.name;
   }
   const snippetCol = prev ? sql`${sql.raw(prev)}.s` : sql`null::text`;
@@ -496,7 +669,7 @@ async function runPage(
   const infixWords = texts.filter((t) => t.words.length === 1 && !t.caseSensitive && wordLength(t.words[0]) >= 3).map((t) => t.words[0]);
   const infixCol =
     infixWords.length && prev
-      ? sql`case when strpos(${sql.raw(prev)}.s, '<<') > 0 then null else substr(p.content, greatest(strpos(public.nexus_fold(p.content), ${fold(infixWords[0])}) - 80, 1), 240) end`
+      ? sql`case when strpos(${sql.raw(prev)}.s, chr(2)) > 0 then null else substr(p.content, greatest(strpos(public.nexus_fold(p.content), ${fold(infixWords[0])}) - 80, 1), 240) end`
       : infixWords.length
         ? sql`substr(p.content, greatest(strpos(public.nexus_fold(p.content), ${fold(infixWords[0])}) - 80, 1), 240)`
         : sql`null::text`;
@@ -511,15 +684,17 @@ async function runPage(
   const countCol = counts.length ? sql.join(counts, sql` + `) : sql`0`;
 
   const rows = (await tx.execute(sql`
-    with p as (
+    with p0 as (
       select ${note.id} as id, ${note.path} as path, ${note.name} as name, ${note.updatedAt} as updated_at,
-        ${note.createdAt} as created_at, ${note.content} as content, ${note.searchFold} as search_fold ${rankCols}
-      from ${note}
+        ${note.createdAt} as created_at, ${note.content} as raw_content, ${note.searchFold} as search_fold ${rankCols}
+      from ${from} ${tierJoin}
       where ${where}
       order by ${order}
       offset ${page.offset} limit ${page.limit + 1}
-    )
-    select p.id, p.path, p.name, p.updated_at,
+    ),
+    -- Snippets see the content without the marker and fragment-separator characters it may hold.
+    p as (select p0.*, translate(p0.raw_content, chr(2) || chr(3) || chr(57344), '') as content from p0)
+    select p.id, p.path, p.name, p.updated_at, ${hq && sq && page.sort === "relevance" ? sql`p.tier` : sql`null::int`} as tier,
       ${hasText ? snippetCol : sql`null::text`} as snippet,
       ${hasText ? infixCol : sql`null::text`} as infix_window,
       ${hasText ? countCol : sql`0`} as match_count
@@ -532,7 +707,7 @@ async function runPage(
   const hits = rows.slice(0, page.limit).map((r): SearchHit => {
     let snippets: string[] = [];
     if (hasText) {
-      const raw = r.snippet && r.snippet.includes("<<") ? r.snippet : r.infix_window ? markFolded(r.infix_window, markWords) : r.snippet ?? "";
+      const raw = r.snippet && r.snippet.includes(MARK_START) ? r.snippet : r.infix_window ? markFolded(r.infix_window, markWords) : r.snippet ?? "";
       snippets = raw
         .split(FRAGMENT_SEP)
         .map((s) => s.replace(/\s+/g, " ").trim())
@@ -549,7 +724,8 @@ async function runPage(
       updatedAt: toIso(r.updated_at),
     };
   });
-  return { hits, hasMore };
+  const next = rows[page.limit];
+  return { hits, hasMore, nextTier: next && next.tier != null ? Number(next.tier) : null };
 }
 
 /** The outer ORDER BY (over the CTE's columns), matching the inner one. Constant SQL only. */
@@ -568,7 +744,7 @@ function foldChar(c: string): string {
 }
 
 /**
- * Wraps occurrences of `words` (case- and accent-insensitive) in << >>. Used for infix-only hits,
+ * Wraps occurrences of `words` (case- and accent-insensitive) in MARK_START/MARK_STOP. Used for infix-only hits,
  * where ts_headline has no whole word to mark. No regex is built from user text.
  */
 export function markFolded(text: string, words: string[]): string {
@@ -595,7 +771,7 @@ export function markFolded(text: string, words: string[]): string {
   let pos = 0;
   for (const [s, e] of marks) {
     if (s < pos) continue; // overlapping
-    out += chars.slice(pos, s).join("") + "<<" + chars.slice(s, e).join("") + ">>";
+    out += chars.slice(pos, s).join("") + MARK_START + chars.slice(s, e).join("") + MARK_STOP;
     pos = e;
   }
   return out + chars.slice(pos).join("");
@@ -608,8 +784,11 @@ export function markFolded(text: string, words: string[]): string {
 /**
  * The query with misspelt words replaced by the closest word in the vault, or null. Only positive
  * plain words of 3+ letters that occur nowhere in the vault (not even as a prefix) are corrected.
- * Candidates come from the trigram index (`<%`, word similarity) on a bounded number of notes, the
- * replacement from those notes' own words, all under FUZZY_TIMEOUT: a slow lookup means no suggestion.
+ * Candidate notes come from the trigram index: a note that holds a word within two edits of the
+ * misspelt one holds at least one of its pieces unchanged (typoPieces), and a LIKE on a piece is a
+ * cheap check, unlike word similarity against a whole note. The replacement is the most similar of
+ * those notes' own words. A bounded number of notes is read, all under FUZZY_TIMEOUT: a slow lookup
+ * means no suggestion.
  */
 async function suggestQuery(vaultId: string, query: string, ast: QueryNode): Promise<string | null> {
   const words = [
@@ -626,19 +805,25 @@ async function suggestQuery(vaultId: string, query: string, ast: QueryNode): Pro
   try {
     replacements = await db.transaction(async (tx) => {
       await tx.execute(sql.raw(`set local statement_timeout = '${FUZZY_TIMEOUT}'`));
-      await tx.execute(sql.raw(`set local pg_trgm.word_similarity_threshold = 0.5`));
+      await tx.execute(sql.raw(`set local enable_seqscan = off`)); // see candidates()
       const out = new Map<string, string>();
       for (const w of words) {
         const found = (await tx.execute(sql`
-          select exists (select 1 from ${note} where ${note.vaultId} = ${vaultId} and ${strictMatch(termSource([w]))}) as found
+          select exists (
+            select 1 from ${note} as n
+            where n.vault_id = ${vaultId} and n.id in (select ${note.id} from ${note} where ${strictMatch(termSource([w]))})
+          ) as found
         `)) as unknown as { found: boolean }[];
         if (found[0]?.found) continue;
         const len = wordLength(w);
         const best = (await tx.execute(sql`
           select u.lexeme as word
           from (
-            select ${note.search} as search from ${note}
-            where ${note.vaultId} = ${vaultId} and ${fold(w)} <% ${note.searchFold}
+            select n.search from ${note} as n
+            where n.vault_id = ${vaultId} and n.id in (
+              select ${note.id} from ${note}
+              where ${sql.join(typoPieces(w).map((piece) => sql`${note.searchFold} like ${foldedContains(piece)}`), sql` or `)}
+            )
             limit ${FUZZY_CANDIDATES}
           ) as c, unnest(c.search) as u
           where length(u.lexeme) between ${Math.max(2, len - 2)} and ${len + 3}
@@ -665,6 +850,22 @@ async function suggestQuery(vaultId: string, query: string, ast: QueryNode): Pro
   for (const [from, to] of replacements) corrected = replaceWord(corrected, from, to);
   corrected = corrected.slice(0, MAX_QUERY_LENGTH);
   return corrected !== query ? corrected : null;
+}
+
+/**
+ * Pieces of a word, one of which survives any one edit (two from 9 characters): two halves, or three
+ * thirds from 9 characters, each at least 3 characters for the trigram index. Words under 6
+ * characters use their first and last 3 characters (overlapping), a weaker guarantee.
+ */
+export function typoPieces(word: string): string[] {
+  const chars = Array.from(word);
+  const n = chars.length;
+  if (n <= 3) return [word];
+  if (n < 6) return [chars.slice(0, 3).join(""), chars.slice(n - 3).join("")];
+  const k = n >= 9 ? 3 : 2;
+  const out: string[] = [];
+  for (let i = 0; i < k; i++) out.push(chars.slice(Math.round((i * n) / k), Math.round(((i + 1) * n) / k)).join(""));
+  return out;
 }
 
 /** Replaces whole-word occurrences of `from` (case-insensitive) without building a regex from it. */

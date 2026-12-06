@@ -11,7 +11,8 @@
  *   a OR b             either side; AND (a space) binds tighter: `a b OR c` = `(a b) OR c`
  *   ( ... )            grouping
  *   file:text          note name contains text          file:"meeting notes"  file:(plan OR roadmap)
- *   path:text          note path contains text (folders) path:Projects/Nexus
+ *   path:text          note path contains text           path:Nexus/Road
+ *   path:Folder/       ending in "/": the path starts with that folder   path:"Projects/"
  *   tag:#name / #name  note has the tag or a nested one   tag:work also finds #work/meetings
  *   line:(a b)         all terms on the same line         line:-x  a line without x
  *   task:text          a task line (- [ ] / - [x], * and 1. too) containing text; task:(a b)

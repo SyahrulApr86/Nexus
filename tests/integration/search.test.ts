@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { db } from "@/db";
 import { note } from "@/db/schema";
 import { createNote } from "@/lib/notes";
-import { search, type SearchOptions } from "@/lib/search";
+import { MARK_START, MARK_STOP, search, type SearchOptions } from "@/lib/search";
 import { HttpError } from "@/lib/session";
 import { describeDb, useVaults } from "./fixtures";
 
@@ -11,6 +11,7 @@ describeDb("vault search (src/lib/search.ts)", () => {
   const v = useVaults();
   const names = async (q: string) => (await search(v.a, q)).hits.map((r) => r.name).sort();
   const ordered = async (q: string, opts?: SearchOptions) => (await search(v.a, q, opts)).hits.map((r) => r.name);
+  const m = (word: string) => `${MARK_START}${word}${MARK_STOP}`;
   const touch = (id: string, updatedAt: Date) => db.update(note).set({ updatedAt }).where(eq(note.id, id));
 
   describe("result shape", () => {
@@ -20,7 +21,7 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect(r).toMatchObject({ hasMore: false, suggestion: null, fuzzy: false, terms: ["tomatoes"] });
       expect(r.hits).toHaveLength(1);
       const [h] = r.hits;
-      expect(h.snippet).toContain("<<tomatoes>>");
+      expect(h.snippet).toContain(m("tomatoes"));
       expect(h.snippets[0]).toBe(h.snippet);
       expect(h.snippets.length).toBeGreaterThanOrEqual(1);
       expect(h.snippets.length).toBeLessThanOrEqual(3);
@@ -36,6 +37,16 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect((await search(v.a, "")).hits.map((h) => h.name)).toEqual(["Tagged"]);
     });
 
+    it("marks matches with U+0002/U+0003 and strips those characters from the content first", async () => {
+      await createNote(v.a, "Markers", `odd \u0002fake\u0003 marker and a \uE000 separator around zebra`);
+      const [h] = (await search(v.a, "zebra")).hits;
+      expect(h.snippet).toContain(m("zebra"));
+      expect(h.snippet).toContain("fake marker");
+      expect(h.snippets).toHaveLength(1);
+      expect(h.snippet.split(MARK_START)).toHaveLength(2);
+      expect(h.snippet).not.toContain("<<");
+    });
+
     it("lists phrases as one term and leaves negated words out", async () => {
       await createNote(v.a, "Doc", "reading list for later");
       expect((await search(v.a, '"Reading List" -draft OR Later')).terms).toEqual(["reading list", "later"]);
@@ -49,7 +60,7 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect(await names("cafe")).toEqual(["Paris"]);
       expect(await names("CAFÉ creme")).toEqual(["Paris"]);
       expect(await names("resume")).toEqual(["Resume"]);
-      expect((await search(v.a, "cafe")).hits[0].snippet).toContain("<<café>>");
+      expect((await search(v.a, "cafe")).hits[0].snippet).toContain(m("café"));
     });
 
     it("stems English and Indonesian, ranked below exact matches", async () => {
@@ -61,7 +72,7 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect(await names("makanan")).toEqual(["Makan"]);
       expect(await names("study")).toEqual(["Studies"]);
       const stem = (await search(v.a, "makanan")).hits[0];
-      expect(stem.snippet).toContain("<<makan>>");
+      expect(stem.snippet).toContain(m("makan"));
     });
 
     it("finds a word of 3+ characters inside other words, ranked below prefix matches", async () => {
@@ -70,7 +81,7 @@ describeDb("vault search (src/lib/search.ts)", () => {
       await createNote(v.a, "Short", "ab inside cab");
       expect(await ordered("book")).toEqual(["Bookshelf", "Notes"]);
       const infix = (await search(v.a, "book")).hits[1];
-      expect(infix.snippet).toContain("note<<book>>");
+      expect(infix.snippet).toContain(`note${m("book")}`);
       // Two characters: prefix only.
       expect(await names("ab")).toEqual(["Short"]);
       expect(await names("cab")).toEqual(["Short"]);
@@ -100,6 +111,13 @@ describeDb("vault search (src/lib/search.ts)", () => {
       const r = await search(v.a, "roadmpa tag:work");
       expect(r.suggestion).toBe("roadmap tag:work");
       expect(r.hits.map((h) => h.name)).toEqual(["Plan"]);
+    });
+
+    it("corrects two edits in a long word and a typo in a short one", async () => {
+      await createNote(v.a, "Kitchen", "The refrigerator is empty");
+      await createNote(v.a, "Pets", "the kitten sleeps");
+      expect((await search(v.a, "refrigeraotr")).suggestion).toBe("refrigerator");
+      expect((await search(v.a, "kittne")).suggestion).toBe("kitten");
     });
 
     it("does not correct words that exist and suggests nothing for gibberish", async () => {
@@ -172,6 +190,36 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect((await search(v.a, "kiwi", { limit: 0 })).hits).toHaveLength(1);
       expect((await search(v.a, "kiwi", { limit: 1000 })).hits).toHaveLength(7);
       expect((await search(v.a, "kiwi", { offset: 99999 })).hits).toEqual([]);
+    });
+
+    it("pages by relevance with infix-only matches after every prefix and stem match", async () => {
+      // A full page of prefix matches is answered without the infix level; the infix-only note
+      // must still turn up on the page where it belongs.
+      for (const n of ["B1", "B2", "B3"]) await createNote(v.a, n, "a book here");
+      await createNote(v.a, "Infix", "my notebook");
+      await createNote(v.a, "Booking", "booking it");
+      const all = await ordered("book");
+      expect(all.slice(0, 4).sort()).toEqual(["B1", "B2", "B3", "Booking"]);
+      expect(all[4]).toBe("Infix");
+      const p1 = await search(v.a, "book", { limit: 2 });
+      const p2 = await search(v.a, "book", { limit: 2, offset: 2 });
+      const p3 = await search(v.a, "book", { limit: 2, offset: 4 });
+      expect([...p1.hits, ...p2.hits, ...p3.hits].map((h) => h.name)).toEqual(all);
+      expect([p1.hasMore, p2.hasMore, p3.hasMore]).toEqual([true, true, false]);
+      // Same with an exclusion and with OR between words.
+      expect(await names("book -booking")).toEqual(["B1", "B2", "B3", "Infix"]);
+      expect((await search(v.a, "book OR zzz", { limit: 4 })).hasMore).toBe(true);
+      expect((await ordered("book OR zzz")).at(-1)).toBe("Infix");
+    });
+
+    it("re-checks a query the indexes only narrow (OR with exclusions, line:)", async () => {
+      await createNote(v.a, "L1", "launch day");
+      await createNote(v.a, "R1", "release notes");
+      await createNote(v.a, "R2", "release draft");
+      await createNote(v.a, "Neither", "nothing");
+      expect(await names("launch OR release -draft")).toEqual(["L1", "R1"]);
+      expect(await names("(launch OR release) -draft")).toEqual(["L1", "R1"]);
+      expect(await names("release line:(-draft)")).toEqual(["R1"]);
     });
   });
 
@@ -256,7 +304,7 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect(await names("match-case:/JIRA-[0-9]{4}/")).toEqual(["Ticket"]);
       expect(await names("-/jira/")).toEqual(["Other"]);
       const hit = (await search(v.a, "/jira-[0-9]{4}/")).hits[0];
-      expect(hit.snippet).toContain("<<JIRA-1234>>");
+      expect(hit.snippet).toContain(m("JIRA-1234"));
       expect(hit.matchCount).toBe(1);
     });
 
@@ -361,6 +409,21 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect(await names("file:cafe")).toEqual(["Café plan"]);
       expect(await names("path:projects/nexus")).toEqual(["Café plan"]);
       expect(await names("-path:Archive")).toEqual(["Café plan"]);
+    });
+
+    it('path: ending in "/" is a folder prefix, case-insensitive, with LIKE characters literal', async () => {
+      await createNote(v.a, "Projects/Plan", "x");
+      await createNote(v.a, "Old/Projects/Leftover", "x");
+      await createNote(v.a, "Projects2/Other", "x");
+      await createNote(v.a, "a_b/Under", "x");
+      await createNote(v.a, "axb/Cross", "x");
+      expect(await names('path:"Projects/"')).toEqual(["Plan"]);
+      expect(await names("path:projects/")).toEqual(["Plan"]);
+      // Without the slash it is a substring match.
+      expect(await names("path:Projects")).toEqual(["Leftover", "Other", "Plan"]);
+      expect(await names("path:a_b/")).toEqual(["Under"]);
+      expect(await names("path:%/")).toEqual([]);
+      expect(await names("-path:Projects/")).toEqual(["Cross", "Leftover", "Other", "Under"]);
     });
   });
 });

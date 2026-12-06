@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsLineScan, parseQuery, parseSearchOptions, markFolded } from "@/lib/search";
+import { MARK_START, MARK_STOP, needsLineScan, parseQuery, parseSearchOptions, markFolded, typoPieces } from "@/lib/search";
 import { MAX_TERMS, positiveRegexes, positiveTexts, regexesOf, termsOf, toWords } from "@/lib/search/parse";
 
 const text = (...words: string[]) => ({ type: "text", words });
@@ -68,6 +68,9 @@ describe("parseQuery: basics kept from before", () => {
       ],
     });
     expect(parseQuery("path:Projects/Nexus.md")).toEqual({ type: "path", value: "Projects/Nexus" });
+    // A trailing "/" is kept: it makes path: a folder prefix.
+    expect(parseQuery('path:"Projects/"')).toEqual({ type: "path", value: "Projects/" });
+    expect(parseQuery("path:Projects/Sub/")).toEqual({ type: "path", value: "Projects/Sub/" });
   });
 
   it("is lenient with broken input", () => {
@@ -287,11 +290,30 @@ describe("parseSearchOptions", () => {
 });
 
 describe("markFolded", () => {
+  // Shown with << >> for readability; the real marks are U+0002 / U+0003.
+  const marked = (text: string, words: string[]) => markFolded(text, words).split(MARK_START).join("<<").split(MARK_STOP).join(">>");
+  it("uses the control-character marks", () => {
+    expect(markFolded("abc", ["b"])).toBe(`a${MARK_START}b${MARK_STOP}c`);
+    expect([MARK_START, MARK_STOP]).toEqual(["\u0002", "\u0003"]);
+  });
   it("marks occurrences case- and accent-insensitively without changing the text", () => {
-    expect(markFolded("my Notebook and NOTEBOOKS", ["book"])).toBe("my Note<<book>> and NOTE<<BOOK>>S");
-    expect(markFolded("un Café crème", ["cafe"])).toBe("un <<Café>> crème");
-    expect(markFolded("nothing", ["zzz"])).toBe("nothing");
-    expect(markFolded("aaaa", ["aa"])).toBe("<<aa>><<aa>>");
-    expect(markFolded("x.*y", [".*"])).toBe("x<<.*>>y");
+    expect(marked("my Notebook and NOTEBOOKS", ["book"])).toBe("my Note<<book>> and NOTE<<BOOK>>S");
+    expect(marked("un Café crème", ["cafe"])).toBe("un <<Café>> crème");
+    expect(marked("nothing", ["zzz"])).toBe("nothing");
+    expect(marked("aaaa", ["aa"])).toBe("<<aa>><<aa>>");
+    expect(marked("x.*y", [".*"])).toBe("x<<.*>>y");
+  });
+});
+
+describe("typoPieces", () => {
+  it("splits a word so one piece survives one edit (two from 9 characters)", () => {
+    expect(typoPieces("cat")).toEqual(["cat"]);
+    expect(typoPieces("thier")).toEqual(["thi", "ier"]);
+    expect(typoPieces("roadmpa")).toEqual(["road", "mpa"]);
+    expect(typoPieces("refrigrator")).toEqual(["refr", "igr", "ator"]);
+    for (const w of ["roadmpa", "refrigrator", "smörgåsbord"]) {
+      expect(typoPieces(w).join("")).toBe(w);
+      expect(typoPieces(w).every((p) => Array.from(p).length >= 3)).toBe(true);
+    }
   });
 });
