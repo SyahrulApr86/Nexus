@@ -1,0 +1,144 @@
+name: Deploy
+
+# Production deploy to the server behind https://nexus.syahrulapriansyah.com (deploy/README.md).
+# Runs after CI succeeds on main, or by hand. The server is reached over SSH through a
+# Cloudflare Tunnel guarded by Cloudflare Access (service token); it has no open inbound port.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      allow_signup:
+        description: "Self-registration (turn on only to create the owner account, then deploy again with false)"
+        type: choice
+        options: [keep, "false", "true"]
+        default: keep
+
+permissions:
+  contents: read
+  packages: write
+
+# One deploy at a time; a newer push waits instead of cancelling a deploy halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  ORIGIN: https://nexus.syahrulapriansyah.com
+  DEPLOY_DIR: /opt/nexus
+  # Host port of the collab service on this server (3001 is taken there).
+  COLLAB_PORT: "3011"
+
+jobs:
+  deploy:
+    name: Build images and deploy
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: production
+      url: https://nexus.syahrulapriansyah.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit CI tested, not whatever main points at now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Image names
+        id: img
+        run: |
+          owner=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          sha=$(git rev-parse HEAD)
+          echo "app=ghcr.io/${owner}/nexus:sha-${sha}" >> "$GITHUB_OUTPUT"
+          echo "migrate=ghcr.io/${owner}/nexus-migrate:sha-${sha}" >> "$GITHUB_OUTPUT"
+          echo "app_latest=ghcr.io/${owner}/nexus:latest" >> "$GITHUB_OUTPUT"
+          echo "migrate_latest=ghcr.io/${owner}/nexus-migrate:latest" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push images
+        env:
+          APP: ${{ steps.img.outputs.app }}
+          MIGRATE: ${{ steps.img.outputs.migrate }}
+          APP_LATEST: ${{ steps.img.outputs.app_latest }}
+          MIGRATE_LATEST: ${{ steps.img.outputs.migrate_latest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          src="org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
+          docker build --target runner --label "$src" -t "$APP" -t "$APP_LATEST" .
+          docker build --target migrate --label "$src" -t "$MIGRATE" -t "$MIGRATE_LATEST" .
+          for t in "$APP" "$APP_LATEST" "$MIGRATE" "$MIGRATE_LATEST"; do docker push --quiet "$t"; done
+
+      - name: Install cloudflared
+        run: |
+          # Cloudflare's package repository (https://pkg.cloudflare.com).
+          sudo mkdir -p --mode=0755 /usr/share/keyrings
+          curl -fsSL https://pkg.cloudflare.com/cloudflare-public-v2.gpg | sudo tee /usr/share/keyrings/cloudflare-public-v2.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-public-v2.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq cloudflared
+          cloudflared --version
+
+      - name: SSH config
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          HOST_KEY: ${{ secrets.DEPLOY_SSH_HOST_KEY }}
+        run: |
+          for v in SSH_KEY SSH_HOST SSH_USER HOST_KEY; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$SSH_HOST" "$HOST_KEY" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host nexus
+            HostName ${SSH_HOST}
+            User ${SSH_USER}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+            ProxyCommand cloudflared access ssh --hostname %h --service-token-id \$CF_ACCESS_CLIENT_ID --service-token-secret \$CF_ACCESS_CLIENT_SECRET
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: Deploy on the server
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP: ${{ steps.img.outputs.app }}
+          MIGRATE: ${{ steps.img.outputs.migrate }}
+          ALLOW_SIGNUP: ${{ inputs.allow_signup || 'keep' }}
+        run: |
+          [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ] || { echo "::error::CF_ACCESS_CLIENT_ID/SECRET not set"; exit 1; }
+          # Compose file and deploy script always come from this commit.
+          scp -q docker-compose.yml deploy/docker-compose.server.yml deploy/remote-deploy.sh "nexus:${DEPLOY_DIR}/"
+          # Images may be private: log the server in with this job's short-lived token for the pull.
+          echo "$GH_TOKEN" | ssh nexus "docker login ghcr.io -u '${GITHUB_ACTOR}' --password-stdin >/dev/null"
+          signup=""
+          [ "$ALLOW_SIGNUP" = keep ] || signup="NEXUS_ALLOW_SIGNUP=$ALLOW_SIGNUP"
+          status=0
+          ssh nexus "cd ${DEPLOY_DIR} && chmod +x remote-deploy.sh && COLLAB_PORT=${COLLAB_PORT} ${signup} ./remote-deploy.sh '$APP' '$MIGRATE' '$ORIGIN'" || status=$?
+          ssh nexus "docker logout ghcr.io >/dev/null" || true
+          exit $status
+
+      - name: Public health check
+        run: |
+          for path in /login /manifest.webmanifest; do
+            ok=
+            for _ in $(seq 1 20); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "${ORIGIN}${path}") || code=000
+              if [ "$code" = 200 ]; then ok=1; break; fi
+              sleep 6
+            done
+            [ -n "$ok" ] || { echo "::error::${ORIGIN}${path} answered ${code}"; exit 1; }
+            echo "${ORIGIN}${path}: 200"
+          done
+
+      - name: Clean up
+        if: always()
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/config
