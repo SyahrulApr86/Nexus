@@ -8,6 +8,8 @@ browser ──https──▶ Cloudflare ─tunnel "nexus"─▶ VM 127.0.0.1:300
                                          └─ /collab (WebSocket) ─▶ 127.0.0.1:3011 (collab)
 ```
 
+Pembaruan live (`/api/vault/events`, Server-Sent Events) lewat ingress catch-all ke app; tunnel tidak perlu rule tambahan. Heartbeat 20 detik menjaga stream di bawah batas idle Cloudflare (100 detik).
+
 Tunnel dan container `cloudflared` dikelola terpisah dari stack ini (`/opt/nexus-tunnel`), jadi `docker compose` di `/opt/nexus` tidak pernah menyentuhnya.
 
 ## Alur
