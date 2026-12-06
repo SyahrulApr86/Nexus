@@ -1,5 +1,6 @@
 "use client";
 
+import { ConflictBanner } from "./conflict/conflict-dialog"; // conflict-diff
 import {
   ViewTransition,
   useEffect,
@@ -533,6 +534,7 @@ function NoteView({ id, mode, gi, focused, onClose }: { id: string; mode: "edit"
         onDone={() => (mode === "edit" ? handle.current?.focus() : undefined)}
       />
       <NoteMeta path={note.path} createdAt={note.createdAt} />
+      <ConflictBanner noteId={note.id} /> {/* conflict-diff */}
       {/* templates-properties */}
       {showProperties === "visible" && <Properties id={note.id} gi={gi} mode={mode} />}
       {/* end templates-properties */}

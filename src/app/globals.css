@@ -1986,6 +1986,52 @@
 }
 /* --- end graph-history --- */
 
+/* --- conflict-diff: a save that answered 409 waits for the user's choice --- */
+@layer components {
+  .conflict-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 12px 10px 14px;
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--negative);
+    border-radius: 8px;
+    background: var(--frame);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .conflict-banner-btn,
+  .conflict-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--control);
+    border-radius: 8px;
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+    transition: background-color 150ms var(--ease-out-quint);
+  }
+  .conflict-banner-btn:hover,
+  .conflict-ghost:hover {
+    background: var(--hover);
+  }
+  @media (pointer: coarse) {
+    .conflict-banner-btn,
+    .conflict-ghost {
+      height: 44px;
+    }
+  }
+  .conflict-picked .diff-add {
+    opacity: 0.55;
+  }
+}
+/* --- end conflict-diff --- */
+
 /* render: heading and block links land on their target with a short flash (reading view and
    editor). Blue is the app's "you are here" colour; with reduced motion the tint shows, then goes,
    without fading. */
