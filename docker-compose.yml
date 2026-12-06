@@ -32,6 +32,8 @@ services:
 
   migrate:
     profiles: ["prod"]
+    # Deploys pull a prebuilt image (deploy/README.md); `--build` locally builds and tags it.
+    image: ${NEXUS_MIGRATE_IMAGE:-nexus-migrate:local}
     build:
       context: .
       target: migrate
@@ -45,6 +47,7 @@ services:
 
   app:
     profiles: ["prod"]
+    image: ${NEXUS_IMAGE:-nexus:local}
     build:
       context: .
       target: runner
@@ -86,6 +89,7 @@ services:
   # proxy sends wss://domain/collab here; the app's session cookie authenticates each socket.
   collab:
     profiles: ["prod"]
+    image: ${NEXUS_IMAGE:-nexus:local}
     build:
       context: .
       target: runner

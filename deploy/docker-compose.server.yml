@@ -1,0 +1,5 @@
+# Server-only overrides, applied by deploy/remote-deploy.sh on top of docker-compose.yml.
+services:
+  db:
+    # Only the containers on the compose network reach Postgres; nothing is published on the host.
+    ports: !reset []

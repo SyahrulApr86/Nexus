@@ -142,7 +142,34 @@ Pendaftaran tertutup secara default. Untuk membuat akun pertama, set `NEXUS_ALLO
 docker compose --profile prod up -d --build
 ```
 
-Compose menjalankan tiga service: `db` (Postgres), `migrate` (menerapkan migrasi lalu berhenti), dan `app` (server Next.js standalone, user non-root, healthcheck, log dirotasi 5 x 10 MB). Pasang reverse proxy (Caddy/Nginx) dengan HTTPS di depan `127.0.0.1:APP_PORT` (default 3000).
+Compose menjalankan empat service: `db` (Postgres), `migrate` (menerapkan migrasi lalu berhenti), `app` (server Next.js standalone, user non-root, healthcheck, log dirotasi 5 x 10 MB), dan `collab` (kolaborasi real-time, image yang sama, [collab/README.md](collab/README.md)). Pasang reverse proxy dengan HTTPS di depan keduanya, satu origin:
+
+| Path | Tujuan | Catatan |
+|---|---|---|
+| `/collab` (dan `/collab/...`) | `127.0.0.1:COLLAB_PORT` (default 3001) | WebSocket: proxy harus meneruskan `Upgrade`/`Connection` |
+| semua path lain | `127.0.0.1:APP_PORT` (default 3000) | |
+
+Caddy:
+
+```
+nexus.example.com {
+	handle /collab* {
+		reverse_proxy 127.0.0.1:3001
+	}
+	handle {
+		request_body {
+			max_size 51MB
+		}
+		reverse_proxy 127.0.0.1:3000
+	}
+}
+```
+
+Nginx: `location /collab { proxy_pass http://127.0.0.1:3001; proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade"; proxy_read_timeout 1h; }` di samping `location / { proxy_pass http://127.0.0.1:3000; }`. Cloudflare Tunnel: dua ingress rule untuk hostname yang sama, `path: ^/collab` ke port collab lebih dulu, lalu catch-all ke port app; WebSocket jalan tanpa setelan tambahan.
+
+Tanpa route `/collab`, editor tetap menyimpan lewat REST (autosave), hanya tanpa kolaborasi live.
+
+Deploy otomatis dari GitHub Actions ke server produksi: lihat [deploy/README.md](deploy/README.md). Image siap pakai: `NEXUS_IMAGE` dan `NEXUS_MIGRATE_IMAGE` di `.env` (lalu `docker compose --profile prod pull && docker compose --profile prod up -d`); tanpa itu `--build` membangun sendiri.
 
 Kalau pool network Docker di host penuh, atur `NEXUS_SUBNET` di `.env`.
 
