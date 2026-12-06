@@ -18,7 +18,15 @@ const KNOWN: { id: string; target: string; projects: RegExp }[] = [];
 async function audit(page: Page, name: string) {
   // Entrance animations (the sign-in panel fades in) would be measured mid-fade, so contrast
   // depends on timing. Audit the settled page.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  // Looping ones (the landing's cursor blink and pulse) never finish, so only finite ones count.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const summary = violations.map((v) => ({
     id: v.id,
