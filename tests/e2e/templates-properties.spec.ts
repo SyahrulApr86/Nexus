@@ -59,3 +59,24 @@ test("edit and add properties", async ({ page, api }) => {
   await location.press("Enter");
   await expect.poll(async () => (await api.getNote(note.id)).content).toMatch(/^---\n[\s\S]*location: North pier\n[\s\S]*---\nMeet at the pier\./);
 });
+
+test("a URL property is a link and stays editable", async ({ page, api }) => {
+  const note = await api.createNote("Bookmarks", "---\nurl: https://example.com/docs\nnote: not a link\n---\nBody.\n");
+  await openVault(page);
+  await openNote(page, "Bookmarks");
+
+  const props = page.getByRole("list", { name: "Properties" });
+  const link = props.getByRole("link", { name: "https://example.com/docs" });
+  await expect(link).toHaveAttribute("href", "https://example.com/docs");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", /noopener/);
+  await expect(props.getByRole("textbox", { name: "note" })).toHaveValue("not a link");
+
+  await props.getByRole("button", { name: "Edit url" }).click();
+  const field = props.getByRole("textbox", { name: "url" });
+  await expect(field).toBeFocused();
+  await field.fill("https://example.org/");
+  await field.press("Enter");
+  await expect.poll(async () => (await api.getNote(note.id)).content).toContain("url: https://example.org/");
+  await expect(props.getByRole("link", { name: "https://example.org/" })).toBeVisible();
+});

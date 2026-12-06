@@ -8,7 +8,8 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AlignLeft, Binary, Calendar, ChevronRight, Clock, List, Plus, SquareCheck, X } from "lucide-react";
+import { webUrl } from "./property-url";
+import { AlignLeft, Binary, Calendar, ChevronRight, Clock, List, Pencil, Plus, SquareCheck, X } from "lucide-react";
 import {
   PROP_TYPES,
   convertValue,
@@ -528,9 +529,71 @@ function ValueInput({ p, onValue, onOpenTag }: { p: Property; onValue: (v: PropV
           className="props-input props-date"
         />
       );
-    default:
-      return <TextField value={v === null ? "" : String(v)} label={p.key} onCommit={(s) => onValue(s === "" ? null : s)} />;
+    default: {
+      const text = v === null ? "" : String(v);
+      const commit = (s: string) => onValue(s === "" ? null : s);
+      return webUrl(text) ? (
+        <UrlField value={text} label={p.key} onCommit={commit} />
+      ) : (
+        <TextField value={text} label={p.key} onCommit={commit} />
+      );
+    }
   }
+}
+
+/** A URL value shows as a link that opens in a new tab; the pencil (or a click beside the link) edits it. */
+function UrlField({ value, label, onCommit }: { value: string; label: string; onCommit: (v: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const href = webUrl(value);
+  if (editing || !href)
+    return (
+      <EditOnce
+        value={value}
+        label={label}
+        onDone={(v) => {
+          setEditing(false);
+          if (v !== value) onCommit(v);
+        }}
+      />
+    );
+  return (
+    <div className="props-url" onClick={(e) => e.target === e.currentTarget && setEditing(true)}>
+      <a data-role="value" href={href} target="_blank" rel="noopener noreferrer nofollow" className="props-url-link" title={href}>
+        {value.trim()}
+      </a>
+      <button type="button" className="props-url-edit" onClick={() => setEditing(true)} aria-label={`Edit ${label}`}>
+        <Pencil size={14} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/** The text field for editing a URL in place: focused on mount, done on Enter or blur, Escape cancels. */
+function EditOnce({ value, label, onDone }: { value: string; label: string; onDone: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <input
+      data-role="value"
+      autoFocus
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => onDone(draft)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          onDone(draft);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          onDone(value);
+        }
+      }}
+      aria-label={label}
+      placeholder="Empty"
+      autoComplete="off"
+      className="props-input"
+    />
+  );
 }
 
 /** Chips with a field to add more. Enter or a comma adds; Backspace in the empty field removes the last chip. */

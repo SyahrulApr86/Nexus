@@ -981,6 +981,52 @@
     border-color: var(--control);
     background: var(--sheet);
   }
+  .props-url {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    padding: 0 0 0 8px;
+    border-radius: 6px;
+    cursor: text;
+  }
+  .props-url:hover {
+    background: var(--hover);
+  }
+  .props-url-link {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .props-url-edit {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin-left: auto;
+    border-radius: 6px;
+    color: var(--muted);
+    opacity: 0;
+  }
+  .props-url:hover .props-url-edit,
+  .props-url-edit:focus-visible {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .props-url-edit {
+      opacity: 1;
+    }
+  }
   .props-date {
     width: auto;
     min-width: 11rem;
