@@ -165,23 +165,24 @@ export function attachmentUploads(get: () => UploadHandlers | null): Extension {
     uploadPlaceholders,
     // Runs before the default keymap; returns false so the browser still pastes.
     Prec.highest(
-      keymap.of([
-        {
-          key: "Mod-Shift-v",
+      keymap.of(
+        // Both spellings: with Shift held the key arrives as "V" (and as "v" by key code).
+        ["Mod-Shift-v", "Mod-Shift-V"].map((key) => ({
+          key,
           run: () => {
             plainUntil = Date.now() + 1000;
             return false;
           },
-        },
-      ]),
+        })),
+      ),
     ),
     EditorView.domEventHandlers({
       paste(e, view) {
         const data = e.clipboardData;
         if (!data || !get()) return false;
-        const plain = Date.now() < plainUntil;
-        plainUntil = 0;
         const text = data.getData("text/plain");
+        const plain = Date.now() < plainUntil;
+        if (text) plainUntil = 0; // an empty paste (nothing on the clipboard) leaves the request armed
         const html = data.types.includes("text/html") ? data.getData("text/html") : "";
         const { from, to } = view.state.selection.main;
 
