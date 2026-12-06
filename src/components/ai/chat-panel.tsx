@@ -47,6 +47,8 @@ export function AssistantPanel() {
   const scroller = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
+  // A chat created by the turn now streaming: its messages come from the stream, then one reload.
+  const streamingInto = useRef<string | null>(null);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -108,7 +110,7 @@ export function AssistantPanel() {
   }, [loadSettings]);
 
   useEffect(() => {
-    if (!current) return;
+    if (!current || streamingInto.current === current) return;
     let liveReq = true;
     aiApi.conversation(current).then(
       (c) => {
@@ -157,6 +159,7 @@ export function AssistantPanel() {
           meta: (d) => {
             convoId = d.conversationId;
             if (!current) {
+              streamingInto.current = d.conversationId;
               setCurrent(d.conversationId);
               setConvos((list) => [{ id: d.conversationId, title: d.title, updatedAt: new Date().toISOString() }, ...list.filter((c) => c.id !== d.conversationId)]);
             }
@@ -180,6 +183,7 @@ export function AssistantPanel() {
     } finally {
       setBusy(false);
       abort.current = null;
+      streamingInto.current = null;
       if (convoId) {
         // The server has the turn now (also a stopped one): show its saved copy.
         try {
