@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SearchHit, SearchOptions, SearchResult } from "@/components/workspace/api";
-import { collect, MAX_LIMIT, PAGE } from "@/components/workspace/search/paging";
+import { collect, MAX_LIMIT, MAX_OFFSET, PAGE } from "@/components/workspace/search/paging";
 import { consumeJump, queueJump } from "@/components/workspace/search/jump";
 
 /* Search view paging (refresh keeps "Load more" pages) and the jump-to-match hand-over. */
@@ -15,12 +15,12 @@ const hit = (i: number, path = `n${i}`): SearchHit => ({
   updatedAt: "",
 });
 
-/** A fake engine over `all`, recording every request. */
-function engine(all: SearchHit[]) {
+/** A fake engine over `all`, recording every request. Like /api/search it clamps the offset at `cap`. */
+function engine(all: SearchHit[], cap = Infinity) {
   const calls: SearchOptions[] = [];
   const search = async (_q: string, opts: SearchOptions): Promise<SearchResult> => {
     calls.push(opts);
-    const offset = opts.offset ?? 0;
+    const offset = Math.min(cap, opts.offset ?? 0);
     const limit = Math.min(MAX_LIMIT, opts.limit ?? PAGE);
     return { hits: all.slice(offset, offset + limit), hasMore: offset + limit < all.length, suggestion: null, fuzzy: false, terms: ["x"] };
   };
@@ -75,6 +75,55 @@ describe("collect", () => {
     const none = await collect(never.search, "x", { sort: "relevance", count: PAGE, keep: () => false });
     expect(none.hits).toEqual([]);
     expect(never.calls.length).toBeLessThanOrEqual(10);
+  });
+});
+
+describe("collect near the engine's offset cap", () => {
+  const all = Array.from({ length: 1500 }, (_, i) => hit(i));
+
+  it("Load more stops at MAX_OFFSET instead of asking past it", async () => {
+    const e = engine(all, MAX_OFFSET);
+    const shown: SearchHit[] = [];
+    let offset = 0;
+    let hasMore = true;
+    let clicks = 0;
+    while (hasMore && clicks < 40) {
+      const r = await collect(e.search, "x", { sort: "relevance", offset, count: PAGE, seen: new Set(shown.map((h) => h.id)) });
+      shown.push(...r.hits);
+      offset = r.next;
+      hasMore = r.hasMore;
+      clicks++;
+    }
+    expect(hasMore).toBe(false);
+    expect(clicks).toBe(MAX_OFFSET / PAGE);
+    expect(shown.map((h) => h.id)).toEqual(all.slice(0, MAX_OFFSET).map((h) => h.id));
+    expect(offset).toBe(MAX_OFFSET);
+    for (const c of e.calls) expect((c.offset ?? 0) + (c.limit ?? 0)).toBeLessThanOrEqual(MAX_OFFSET);
+  });
+
+  it("a Load more from the cap makes no request", async () => {
+    const e = engine(all, MAX_OFFSET);
+    const r = await collect(e.search, "x", { sort: "relevance", offset: MAX_OFFSET, count: PAGE });
+    expect(e.calls).toEqual([]);
+    expect(r).toMatchObject({ hits: [], hasMore: false, next: MAX_OFFSET });
+  });
+
+  it("a refresh of more than MAX_OFFSET loaded hits fetches up to the cap", async () => {
+    const e = engine(all, MAX_OFFSET);
+    const r = await collect(e.search, "x", { sort: "modified", count: 1100 });
+    expect(r.hits).toHaveLength(MAX_OFFSET);
+    expect(r.hasMore).toBe(false);
+    expect(e.calls).toHaveLength(10);
+  });
+
+  it("an answer made only of hits already shown ends the paging", async () => {
+    // An engine with a lower cap than the client knows about.
+    const e = engine(all, 200);
+    const shown = new Set(all.slice(0, 300).map((h) => h.id));
+    const r = await collect(e.search, "x", { sort: "relevance", offset: 300, count: PAGE, seen: shown });
+    expect(r.hits).toEqual([]);
+    expect(r.hasMore).toBe(false);
+    expect(e.calls).toHaveLength(1);
   });
 });
 

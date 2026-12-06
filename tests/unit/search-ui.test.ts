@@ -46,6 +46,21 @@ describe("parseSnippet", () => {
       { text: " c >> d", mark: false },
     ]);
   });
+  it("marks a /regex/ match that starts or ends with a space", () => {
+    expect(parseSnippet("see << foo>> here")).toEqual([
+      { text: "see ", mark: false },
+      { text: " foo", mark: true },
+      { text: " here", mark: false },
+    ]);
+    expect(parseSnippet("a <<x >> b")).toEqual([
+      { text: "a ", mark: false },
+      { text: "x ", mark: true },
+      { text: " b", mark: false },
+    ]);
+    expect(markedWords(["see << foo>> here", "a <<x >> b"])).toEqual(["foo", "x"]);
+    // Spaced out on both sides it is still note text.
+    expect(parseSnippet("a << b >> c")).toEqual([{ text: "a << b >> c", mark: false }]);
+  });
   it("collects the marked words of a hit", () => {
     expect(markedWords(["<<Running>> late", "we <<ran>> and <<running>>"])).toEqual(["running", "ran"]);
     expect(markedWords([])).toEqual([]);
@@ -136,6 +151,18 @@ describe("operators", () => {
     expect(folderScope('path:"Projects" x')).toBeNull();
     expect(folderScope('(path:"Projects/" OR x)')).toBeNull();
     expect(folderScope("harbour")).toBeNull();
+  });
+  it("does not scope a folder that is OR-ed, grouped or negated as a group", () => {
+    expect(folderScope('a OR path:"Projects/"')).toBeNull();
+    expect(folderScope('path:"Projects/" OR a')).toBeNull();
+    expect(folderScope('( a OR path:"Projects/" )')).toBeNull();
+    expect(folderScope('-( a path:"Projects/" )')).toBeNull();
+    expect(folderScope('line:(a path:"Projects/")')).toBeNull();
+    expect(folderScope('path:"Projects/"x')).toBeNull();
+    // A group beside it is fine: every hit still has to be in the folder.
+    expect(folderScope('path:"Projects/" ( a OR b ) -c')).toBe("Projects");
+    expect(folderScope('"a OR b" path:"Projects/"')).toBe("Projects");
+    expect(folderScope('path:"Projects/Q1 plans/" harbour')).toBe("Projects/Q1 plans");
   });
   it("scopes a folder whose name has a quote", () => {
     const q = folderQuery('Say "hi" notes');

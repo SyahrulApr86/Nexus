@@ -3,9 +3,11 @@
  * mark segments and rendered as React text nodes, never as HTML, so a note containing markup
  * (or a stray "<<") cannot inject anything.
  *
- * The engine wraps whole words, so a real "<<" is followed by a non-space and a real ">>" follows
- * one; "cout << x" or "y >> z" in the note text stays text. If the engine switches to the control
- * characters U+0002 / U+0003 as delimiters (no note text contains them), those are used instead.
+ * A pair the engine made has no other "<<" inside and touches its match on at least one side: a
+ * word match is "<<word>>", and a /regex/ match that starts or ends with a space (/ foo/, /foo\s/)
+ * is "<< foo>>" or "<<foo >>". So "cout << x" or "y >> z" in the note text, spaced out on both
+ * sides, stays text. If the engine switches to the control characters U+0002 / U+0003 as
+ * delimiters (no note text contains them), those are used instead.
  */
 
 export type Segment = { text: string; mark: boolean };
@@ -25,25 +27,24 @@ export function parseSnippet(snippet: string): Segment[] {
   const ctrl = snippet.includes(CTRL_OPEN);
   const [OPEN, CLOSE] = ctrl ? [CTRL_OPEN, CTRL_CLOSE] : ["<<", ">>"];
   const blank = (c: string | undefined) => c === undefined || /\s/.test(c);
-  const findOpen = (from: number) => {
-    for (let o = snippet.indexOf(OPEN, from); o !== -1; o = snippet.indexOf(OPEN, o + 1))
-      if (ctrl || !blank(snippet[o + OPEN.length])) return o;
-    return -1;
-  };
-  const findClose = (from: number) => {
-    for (let c = snippet.indexOf(CLOSE, from); c !== -1; c = snippet.indexOf(CLOSE, c + 1))
-      if (ctrl || (c > from && !blank(snippet[c - 1]))) return c;
-    return -1;
-  };
   let i = 0;
-  while (i < snippet.length) {
-    const open = findOpen(i);
-    if (open === -1) break;
-    const close = findClose(open + OPEN.length);
+  let open = snippet.indexOf(OPEN, i);
+  while (open !== -1) {
+    const from = open + OPEN.length;
+    const close = snippet.indexOf(CLOSE, from);
     if (close === -1) break;
-    push(snippet.slice(i, open), false);
-    push(snippet.slice(open + OPEN.length, close), true);
-    i = close + CLOSE.length;
+    const inner = snippet.indexOf(OPEN, from);
+    if (!ctrl && inner !== -1 && inner < close) {
+      // A later "<<" is nearer the ">>": this one is note text.
+      open = inner;
+      continue;
+    }
+    if (ctrl || !blank(snippet[from]) || (close > from && !blank(snippet[close - 1]))) {
+      push(snippet.slice(i, open), false);
+      push(snippet.slice(from, close), true);
+      i = close + CLOSE.length;
+      open = snippet.indexOf(OPEN, i);
+    } else open = snippet.indexOf(OPEN, open + 1);
   }
   push(ctrl ? snippet.slice(i).replaceAll(CLOSE, "") : snippet.slice(i), false);
   return out;
