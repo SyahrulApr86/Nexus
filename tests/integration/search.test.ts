@@ -129,6 +129,14 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect(none).toMatchObject({ hits: [], suggestion: null, fuzzy: false });
     });
 
+    it("corrects only the positive word, not the same word in an operator value", async () => {
+      // Rewriting path:gardn as well would find nothing and lose the suggestion.
+      await createNote(v.a, "Gardn/Plot", "the vegetable garden");
+      const r = await search(v.a, "path:gardn gardn");
+      expect(r).toMatchObject({ suggestion: "path:gardn garden", fuzzy: true });
+      expect(r.hits.map((h) => h.name)).toEqual(["Plot"]);
+    });
+
     it("suggests a spelling with more hits when the strict query found very little", async () => {
       await createNote(v.a, "Typo", "the recieve button");
       for (const n of ["One", "Two", "Three"]) await createNote(v.a, n, "please receive this");
@@ -156,6 +164,34 @@ describeDb("vault search (src/lib/search.ts)", () => {
       expect(await ordered("omega")).toEqual(["Alpha new", "Alpha old"]);
       await createNote(v.a, "omega", "nothing else");
       expect((await ordered("omega"))[0]).toBe("omega");
+    });
+  });
+
+  describe("ranking per word", () => {
+    it("ranks a note whose words match by prefix and by stem above an infix-only match", async () => {
+      // "rea" is a prefix of "reading", "runs" a stem of "running"; the other note needs "rea"
+      // inside "area". Recency favours the infix note, the tier must not.
+      const mixed = await createNote(v.a, "PrefixStem", "reading and running");
+      await createNote(v.a, "Infix", "area and runs");
+      await touch(mixed.id, new Date(Date.now() - 30 * 86_400_000));
+      expect(await ordered("rea runs")).toEqual(["PrefixStem", "Infix"]);
+      // With a full page of prefix/stem matches the infix note is still last, on the next page.
+      expect((await search(v.a, "rea runs", { limit: 1 })).hits.map((h) => h.name)).toEqual(["PrefixStem"]);
+      expect((await search(v.a, "rea runs", { limit: 1, offset: 1 })).hits.map((h) => h.name)).toEqual(["Infix"]);
+      // Both the prefix and the stem match are marked.
+      const [h] = (await search(v.a, "rea runs")).hits;
+      expect(h.snippet).toContain(m("reading"));
+      expect(h.snippet).toContain(m("running"));
+    });
+
+    it("takes the best branch of an OR, counting a branch only where it holds", async () => {
+      // "Stem" holds "runn" as a prefix, but its branch also needs #new, which it lacks: it matches
+      // through "runs" (stem, tier 1) only and must not borrow the prefix branch's tier 0.
+      const prefix = await createNote(v.a, "Prefix", "runner #new");
+      await createNote(v.a, "Stem", "running late");
+      await createNote(v.a, "Neither", "runner #old");
+      await touch(prefix.id, new Date(Date.now() - 30 * 86_400_000));
+      expect(await ordered("(runn tag:new) OR runs")).toEqual(["Prefix", "Stem"]);
     });
   });
 
@@ -189,7 +225,26 @@ describeDb("vault search (src/lib/search.ts)", () => {
       // Out-of-range values are clamped, not errors.
       expect((await search(v.a, "kiwi", { limit: 0 })).hits).toHaveLength(1);
       expect((await search(v.a, "kiwi", { limit: 1000 })).hits).toHaveLength(7);
-      expect((await search(v.a, "kiwi", { offset: 99999 })).hits).toEqual([]);
+      // An offset no page may start at is refused, not clamped to another page.
+      expect((await search(v.a, "kiwi", { offset: 99999 }).catch((e) => e)).status).toBe(400);
+    });
+
+    it("stops reporting hasMore where the next offset would pass MAX_SEARCH_OFFSET", async () => {
+      const rows = Array.from({ length: 1005 }, (_, i) => ({
+        vaultId: v.a,
+        path: `Bulk/${String(i).padStart(4, "0")}`,
+        name: String(i).padStart(4, "0"),
+        content: "plum",
+      }));
+      await db.insert(note).values(rows);
+      const before = await search(v.a, "plum", { sort: "name", offset: 990, limit: 10 });
+      expect(before).toMatchObject({ hasMore: true, capped: false });
+      expect(before.hits).toHaveLength(10);
+      const last = await search(v.a, "plum", { sort: "name", offset: 1000, limit: 2 });
+      expect(last).toMatchObject({ hasMore: false, capped: true });
+      expect(last.hits.map((h) => h.name)).toEqual(["1000", "1001"]);
+      // Every hit already shown: neither flag.
+      expect(await search(v.a, "plum", { sort: "name", offset: 1000, limit: 10 })).toMatchObject({ hasMore: false, capped: false });
     });
 
     it("pages by relevance with infix-only matches after every prefix and stem match", async () => {
@@ -306,6 +361,20 @@ describeDb("vault search (src/lib/search.ts)", () => {
       const hit = (await search(v.a, "/jira-[0-9]{4}/")).hits[0];
       expect(hit.snippet).toContain(m("JIRA-1234"));
       expect(hit.matchCount).toBe(1);
+    });
+
+    it("marks nothing for a regex that can match empty text and does not count every position", async () => {
+      await createNote(v.a, "Xs", "axxb and more words here");
+      for (const q of ["/x*/", "/a?/"]) {
+        const [h] = (await search(v.a, q)).hits;
+        expect(h.snippet).not.toContain(MARK_START);
+        expect(h.snippet).toContain("axxb");
+        expect(h.matchCount).toBe(0);
+      }
+      // A regex that needs at least one character is still marked and counted per match.
+      const [h] = (await search(v.a, "/x+/")).hits;
+      expect(h.snippet).toContain(`a${m("xx")}b`);
+      expect(h.matchCount).toBe(1);
     });
 
     it("refuses an invalid or over-long regex with a 400", async () => {

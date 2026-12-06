@@ -85,15 +85,27 @@ type Token =
   | { t: ")" }
   | { t: "or" }
   | { t: "not" }
-  | { t: "term"; raw: string }
-  | { t: "regex"; source: string; raw: string }
+  /** `at`: where `raw` starts in the query (for term, regex and prop tokens alike). */
+  | { t: "term"; raw: string; at: number }
+  | { t: "regex"; source: string; raw: string; at: number }
   /** `[name]` or `[name:value]`; `value` is the raw text after the colon. */
-  | { t: "prop"; name: string; value: string | null; raw: string }
+  | { t: "prop"; name: string; value: string | null; raw: string; at: number }
   /**
    * `group`: a "(" token follows. `raw`: the source text, read as a term where operators do not nest.
    * `negated`: dashes right after the colon (line:-draft). `regex`: the value was /.../.
+   * `at`: where `raw` starts; `valueAt`: where `value` starts.
    */
-  | { t: "op"; name: Operator; value: string; group: boolean; raw: string; negated: boolean; regex: boolean };
+  | {
+      t: "op";
+      name: Operator;
+      value: string;
+      group: boolean;
+      raw: string;
+      negated: boolean;
+      regex: boolean;
+      at: number;
+      valueAt: number;
+    };
 
 const OPERATOR_RE = /^(file|path|tag|line|task-todo|task-done|task|section|content|match-case|ignore-case):/i;
 /** Operators whose leading dashes negate (line:-x). For file:, path: and tag: a dash is part of the value. */
@@ -149,7 +161,7 @@ function tokenize(s: string): Token[] {
       i++;
     } else if (c === '"') {
       const [raw, next] = quoted(i);
-      out.push({ t: "term", raw });
+      out.push({ t: "term", raw, at: i + 1 });
       i = next;
     } else if (c === "-") {
       // Dashes glued to a term negate it; a lone "-" ("a - b", "-)") means nothing.
@@ -159,7 +171,7 @@ function tokenize(s: string): Token[] {
       i = j;
     } else if (c === "/" && regexAt(i)) {
       const [source, next] = regexAt(i)!;
-      out.push({ t: "regex", source, raw: s.slice(i, next) });
+      out.push({ t: "regex", source, raw: s.slice(i, next), at: i });
       i = next;
     } else if (c === "[" && s[i + 1] !== "[") {
       const [inner, next] = bracket(i);
@@ -167,9 +179,9 @@ function tokenize(s: string): Token[] {
       const colon = inner.indexOf(":");
       const name = (colon === -1 ? inner : inner.slice(0, colon)).trim();
       if (name.length <= MAX_PROP_NAME && PROP_NAME_RE.test(name)) {
-        out.push({ t: "prop", name, value: colon === -1 ? null : inner.slice(colon + 1), raw });
+        out.push({ t: "prop", name, value: colon === -1 ? null : inner.slice(colon + 1), raw, at: i });
       } else {
-        out.push({ t: "term", raw });
+        out.push({ t: "term", raw, at: i });
       }
       i = next;
     } else {
@@ -185,16 +197,20 @@ function tokenize(s: string): Token[] {
         let value = "";
         let next = at;
         let regex = false;
+        let valueAt = at;
         const re = s[at] === "/" ? regexAt(at) : null;
         if (re) {
           [value, next] = re;
           regex = true;
-        } else if (s[at] === '"') [value, next] = quoted(at);
-        else if (s[at] !== "(") {
+          valueAt = at + 1;
+        } else if (s[at] === '"') {
+          [value, next] = quoted(at);
+          valueAt = at + 1;
+        } else if (s[at] !== "(") {
           next = bareEnd(at);
           value = s.slice(at, next);
         }
-        out.push({ t: "op", name, value, group: !regex && s[at] === "(", raw: s.slice(i, next), negated, regex });
+        out.push({ t: "op", name, value, group: !regex && s[at] === "(", raw: s.slice(i, next), negated, regex, at: i, valueAt });
         i = next;
       } else {
         const next = bareEnd(i);
@@ -203,8 +219,8 @@ function tokenize(s: string): Token[] {
         const negated = out.length > 0 && out[out.length - 1].t === "not";
         const bareTag = BARE_TAG_RE.exec(raw);
         if (bareTag)
-          out.push({ t: "op", name: "tag", value: bareTag[1], group: false, raw, negated: false, regex: false });
-        else out.push(raw.toLowerCase() === "or" && !negated ? { t: "or" } : { t: "term", raw });
+          out.push({ t: "op", name: "tag", value: bareTag[1], group: false, raw, negated: false, regex: false, at: i, valueAt: i + 1 });
+        else out.push(raw.toLowerCase() === "or" && !negated ? { t: "or" } : { t: "term", raw, at: i });
         i = next;
       }
     }
@@ -250,6 +266,9 @@ function wrap(name: Operator, inner: QueryNode): QueryNode {
   if (name === "task-done") return { type: "task", status: "done", child: inner };
   return inner;
 }
+
+/** Where each text node's raw text sits in the query (kept out of the node so ASTs compare plainly). */
+const TEXT_SPANS = new WeakMap<QueryNode, [number, number]>();
 
 class Parser {
   private pos = 0;
@@ -298,14 +317,14 @@ class Parser {
     if (!tok || tok.t === ")" || tok.t === "or" || tok.t === "not") return null;
     this.pos++;
     if (tok.t === "(") return this.group(mode, depth);
-    if (tok.t === "term") return this.leaf(mode, tok.raw);
+    if (tok.t === "term") return this.leaf(mode, tok.raw, tok.at);
     if (tok.t === "regex") {
       if (mode === "root" || mode === "ignore-case") return this.regex(tok.source, false);
       if (mode === "match-case") return this.regex(tok.source, true);
-      return this.leaf(mode, tok.raw);
+      return this.leaf(mode, tok.raw, tok.at);
     }
     // Operators and properties do not nest: inside file:( ), line:( ) and the like they are text.
-    if (mode !== "root") return this.leaf(mode, tok.raw);
+    if (mode !== "root") return this.leaf(mode, tok.raw, tok.at);
     if (tok.t === "prop") return this.prop(tok.name, tok.value, depth);
 
     if (tok.regex) {
@@ -320,7 +339,7 @@ class Parser {
       this.pos++; // the "(" right after the colon
       inner = this.group(tok.name, depth);
     } else {
-      inner = this.leaf(tok.name, tok.value);
+      inner = this.leaf(tok.name, tok.value, tok.valueAt);
     }
     if (!inner) {
       // task-todo: alone means any unchecked task.
@@ -376,7 +395,8 @@ class Parser {
     return { type: "prop", name, value };
   }
 
-  private leaf(mode: Mode, raw: string): QueryNode | null {
+  /** `at`: where `raw` starts in the query, or -1 when it is not query text (a property value). */
+  private leaf(mode: Mode, raw: string, at = -1): QueryNode | null {
     if (mode === "prop") return this.leafProp(this.propName, raw);
     if (this.budget.terms >= MAX_TERMS) return null;
     let node: QueryNode | null = null;
@@ -395,6 +415,7 @@ class Parser {
       }
     }
     if (node) this.budget.terms++;
+    if (node?.type === "text" && at >= 0 && this.propName === "") TEXT_SPANS.set(node, [at, at + raw.length]);
     return node;
   }
 }
@@ -434,6 +455,32 @@ export function positiveTexts(node: QueryNode | null, negated = false): Positive
     case "and":
     case "or":
       return node.children.flatMap((c) => positiveTexts(c, negated));
+    default:
+      return [];
+  }
+}
+
+/**
+ * Where the positive text terms (not under a negation, not match-case:) sit in the query parseQuery
+ * read, as [start, end) offsets into normalizeQuery(input), sorted. Operator values (path:, tag:,
+ * file:, properties), regexes and excluded words are never inside one.
+ */
+export function positiveTextSpans(node: QueryNode | null, negated = false): [number, number][] {
+  if (!node) return [];
+  switch (node.type) {
+    case "text": {
+      const span = TEXT_SPANS.get(node);
+      return negated || node.caseSensitive || !span ? [] : [span];
+    }
+    case "not":
+      return positiveTextSpans(node.child, !negated);
+    case "line":
+    case "section":
+    case "task":
+      return node.child ? positiveTextSpans(node.child, negated) : [];
+    case "and":
+    case "or":
+      return node.children.flatMap((c) => positiveTextSpans(c, negated)).sort((a, b) => a[0] - b[0]);
     default:
       return [];
   }

@@ -9,6 +9,7 @@ import {
   normalizeQuery,
   parseQuery,
   positiveRegexes,
+  positiveTextSpans,
   positiveTexts,
   regexesOf,
   termsOf,
@@ -29,9 +30,10 @@ export { MAX_QUERY_LENGTH, MAX_REGEX_LENGTH, parseQuery, termsOf, type QueryNode
  * - note.search_fold  nexus_fold(name || "\n" || content): lowercased, accent-folded text with a
  *                     trigram GIN index, for infix words, matchCount and the typo fallback.
  *
- * A word matches at one of three levels; a note's tier is the best level its positive words reach,
- * and results are ordered by tier first (prefix > stem > infix), then by ts_rank over the weighted
- * vector, an exact-name boost and a small recency term:
+ * A word matches at one of three levels, the best it reaches; a note's tier is the worst of those
+ * over its positive words (the best branch of an OR, see tierExpr), and results are ordered by tier
+ * first (prefix > stem > infix), then by ts_rank over the weighted vector, an exact-name boost and a
+ * small recency term:
  *   0 strict  search @@ to_tsquery('nexus_simple', 'word:*')      prefix, accent-insensitive
  *   1 stem    search_stem @@ to_tsquery('nexus_english' | 'nexus_indonesian', 'word')
  *   2 infix   search_fold LIKE '%word%'  (words of 3+ characters, trigram index)
@@ -94,7 +96,10 @@ export type SearchHit = {
 
 export type SearchResult = {
   hits: SearchHit[];
+  /** More hits follow at an offset a search may still start at (at most MAX_SEARCH_OFFSET). */
   hasMore: boolean;
+  /** More hits follow, but past MAX_SEARCH_OFFSET, where no page can start: narrow the query. */
+  capped: boolean;
   /** The whole corrected query for "Did you mean …?", or null. */
   suggestion: string | null;
   /** True when the hits come from the typo-tolerant fallback. */
@@ -105,14 +110,21 @@ export type SearchResult = {
 
 export type SearchOptions = { sort?: SearchSort; offset?: number; limit?: number };
 
-/** Reads sort/offset/limit from query-string values; anything invalid falls back to the default. */
+/**
+ * Reads sort/offset/limit from query-string values; anything invalid falls back to the default. An
+ * offset past MAX_SEARCH_OFFSET is a 400: clamping it would serve an earlier page as if it were the
+ * requested one.
+ */
 export function parseSearchOptions(p: { sort?: string | null; offset?: string | null; limit?: string | null }): Required<SearchOptions> {
   const int = (v: string | null | undefined, def: number, min: number, max: number) => {
     const n = v != null && /^\s*\d+\s*$/.test(v) ? Number(v) : def;
     return Math.min(max, Math.max(min, n));
   };
   const sort = (SEARCH_SORTS as readonly string[]).includes(p.sort ?? "") ? (p.sort as SearchSort) : "relevance";
-  return { sort, offset: int(p.offset, 0, 0, MAX_SEARCH_OFFSET), limit: int(p.limit, DEFAULT_LIMIT, 1, MAX_LIMIT) };
+  const offset = int(p.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  if (offset > MAX_SEARCH_OFFSET)
+    throw new HttpError(400, `offset can be at most ${MAX_SEARCH_OFFSET}. Narrow the query to reach later results.`);
+  return { sort, offset, limit: int(p.limit, DEFAULT_LIMIT, 1, MAX_LIMIT) };
 }
 
 /* ------------------------------------------------------------------ */
@@ -232,22 +244,6 @@ function hasInfixArm(node: Extract<QueryNode, { type: "text" }>): boolean {
   return !node.caseSensitive && node.words.length === 1 && node.field !== "content" && wordLength(node.words[0]) >= 3;
 }
 
-/**
- * True when every note that needs the infix level to match ranks in tier 2: OR appears only
- * between plain words, so a note whose positive words all match strictly (or all by stem) already
- * matches without the infix level. Exclusions and line:/task:/section: never use the infix level.
- */
-function infixOnlyInTier2(node: QueryNode): boolean {
-  switch (node.type) {
-    case "and":
-      return node.children.every(infixOnlyInTier2);
-    case "or":
-      return node.children.every((c) => c.type === "text");
-    default:
-      return true;
-  }
-}
-
 /** True when some positive top-level word has an infix arm (else level 1 and 2 are the same). */
 function usesInfix(node: QueryNode): boolean {
   switch (node.type) {
@@ -258,6 +254,51 @@ function usesInfix(node: QueryNode): boolean {
       return node.children.some(usesInfix);
     default:
       return false;
+  }
+}
+
+/**
+ * The level (0 prefix, 1 stem, 2 infix) at which `node` matches a note, as SQL; null when `node`
+ * holds no top-level positive word (negations, operators and line:/task:/section: do not count).
+ * A word's level is the best one it reaches; an AND is as good as its worst word (every word has to
+ * match), an OR as its best branch. So "rea runs" ranks a note with "reading" and "running" (prefix
+ * and stem, tier 1) above one with "area" and "runs" (infix, tier 2).
+ *
+ * `exact`: the expression is 2 wherever `node` does not hold, so an OR can take the best branch
+ * as it is. An inexact branch (an AND with an operator or exclusion that may fail) is guarded by its
+ * own condition. This also makes "tier < 2" imply "matches without the infix level", which the quick
+ * relevance page in rankedPage() relies on.
+ */
+function tierExpr(node: QueryNode): { expr: SQL; exact: boolean } | null {
+  switch (node.type) {
+    case "text": {
+      const strict = strictMatch(strictSource(node));
+      // match-case: matches strictly or not at all; where it may not hold (in an OR) it is guarded.
+      if (node.caseSensitive) return { expr: sql`0`, exact: false };
+      return {
+        expr: sql`(case when ${strict} then 0 when ${note.searchStem} @@ ${stemQuery(stemSource(node))} then 1 else 2 end)`,
+        exact: true,
+      };
+    }
+    case "and": {
+      const all = node.children.map(tierExpr);
+      const parts = all.filter((t): t is NonNullable<typeof t> => t !== null);
+      if (!parts.length) return null;
+      const expr = parts.length === 1 ? parts[0].expr : sql`greatest(${sql.join(parts.map((p) => p.expr), sql`, `)})`;
+      return { expr, exact: parts.length === all.length && parts.every((p) => p.exact) };
+    }
+    case "or": {
+      const parts: SQL[] = [];
+      for (const child of node.children) {
+        const t = tierExpr(child);
+        if (!t) continue; // a branch without words (tag:, a regex) does not lift the tier
+        parts.push(t.exact ? t.expr : sql`(case when ${toCondition(child, 2)} then ${t.expr} else 2 end)`);
+      }
+      if (!parts.length) return null;
+      return { expr: parts.length === 1 ? parts[0] : sql`least(${sql.join(parts, sql`, `)})`, exact: true };
+    }
+    default:
+      return null;
   }
 }
 
@@ -379,19 +420,30 @@ function toCondition(node: QueryNode, level: Level): SQL {
  * INTERSECT, OR becomes UNION; a node no index can narrow (negation, path:, properties, regex)
  * returns null and does not restrict. The planner does not price detoasting a tsvector or the folded
  * text per row, so with the whole condition in one WHERE it scans every note of the vault even for a
- * rare word; feeding it this id set first keeps rare words fast. The arms have no vault filter (that
- * would tempt the planner back to the vault index); the outer query applies it. `exact` means the
- * set is exactly the matches (no re-check needed), not just a superset.
+ * rare word; feeding it this id set first keeps rare words fast. `exact` means the set is exactly
+ * the matches (no re-check needed), not just a superset.
+ *
+ * Other vaults: the search indexes lead with vault_id (btree_gin, migration 0009). An arm whose index
+ * match must be re-checked on the row (trigram LIKE, a phrase or a weight-restricted tsquery: each
+ * re-check detoasts the folded text or the vector) is limited to the vault, so the index scan skips
+ * other tenants' notes instead of re-checking them. A plain word's tsvector match needs no re-check
+ * (other tenants' matches cost an index entry and a heap visit, not a detoast), and there a vault
+ * filter would let the planner, which does not price detoasting, prefer "every note of the vault,
+ * filtered" over the index for common words (several times slower); the outer query applies the
+ * vault filter instead.
  */
 type Candidates = { ids: SQL; exact: boolean };
 
 function candidates(node: QueryNode, vaultId: string, infix: boolean): Candidates | null {
-  const ids = (cond: SQL) => sql`select ${note.id} from ${note} where ${cond}`;
+  const ids = (cond: SQL) => sql`select ${note.id} from ${note} where ${note.vaultId} = ${vaultId} and ${cond}`;
+  const anyVaultIds = (cond: SQL) => sql`select ${note.id} from ${note} where ${cond}`;
   switch (node.type) {
     case "text": {
-      const arms = [ids(strictMatch(strictSource(node)))];
+      // A phrase (<->) or content: (weight D) is re-checked on the row; a plain word is not.
+      const tsIds = node.words.length > 1 || node.field === "content" ? ids : anyVaultIds;
+      const arms = [tsIds(strictMatch(strictSource(node)))];
       if (!node.caseSensitive) {
-        arms.push(ids(sql`${note.searchStem} @@ ${stemQuery(stemSource(node))}`));
+        arms.push(tsIds(sql`${note.searchStem} @@ ${stemQuery(stemSource(node))}`));
         if (infix && hasInfixArm(node)) arms.push(ids(sql`${note.searchFold} like ${foldedContains(node.words[0])}`));
       }
       // The arms are exactly textCondition() at that level; match-case: also needs its regex.
@@ -407,11 +459,11 @@ function candidates(node: QueryNode, vaultId: string, infix: boolean): Candidate
     case "line":
     case "section": {
       const required = requiredSource(node.child);
-      return required ? { ids: ids(strictMatch(required)), exact: false } : null;
+      return required ? { ids: anyVaultIds(strictMatch(required)), exact: false } : null;
     }
     case "task": {
       const required = node.child && requiredSource(node.child);
-      return required ? { ids: ids(strictMatch(required)), exact: false } : null;
+      return required ? { ids: anyVaultIds(strictMatch(required)), exact: false } : null;
     }
     case "and": {
       const all = node.children.map((c) => candidates(c, vaultId, infix));
@@ -498,7 +550,7 @@ export async function search(vaultId: string, q: string, opts: SearchOptions = {
   const ast = parseQuery(query);
   const page = { sort, offset, limit };
 
-  const first = await guarded(ast, (tx) => rankedPage(tx, vaultId, ast, page));
+  const first = capPage(await guarded(ast, (tx) => rankedPage(tx, vaultId, ast, page)), offset);
   const result: SearchResult = { ...first, suggestion: null, fuzzy: false, terms: termsOf(ast) };
   if (offset > 0 || first.hits.length > FEW_HITS || !ast) return result;
 
@@ -506,12 +558,20 @@ export async function search(vaultId: string, q: string, opts: SearchOptions = {
   const corrected = await suggestQuery(vaultId, query, ast);
   if (!corrected) return result;
   const correctedAst = parseQuery(corrected);
-  const second = await guarded(correctedAst, (tx) => rankedPage(tx, vaultId, correctedAst, page)).catch(() => null);
+  const second = await guarded(correctedAst, (tx) => rankedPage(tx, vaultId, correctedAst, page))
+    .then((r) => capPage(r, offset))
+    .catch(() => null);
   if (!second || second.hits.length <= first.hits.length) return result;
   if (first.hits.length === 0) {
     return { ...second, suggestion: corrected, fuzzy: true, terms: termsOf(correctedAst) };
   }
   return { ...result, suggestion: corrected };
+}
+
+/** hasMore only while the next page's offset is one a search accepts; past that, `capped`. */
+function capPage(r: { hits: SearchHit[]; hasMore: boolean }, offset: number): { hits: SearchHit[]; hasMore: boolean; capped: boolean } {
+  const beyond = offset + r.hits.length > MAX_SEARCH_OFFSET;
+  return { hits: r.hits, hasMore: r.hasMore && !beyond, capped: r.hasMore && beyond };
 }
 
 /** Runs `fn` in a transaction under the search timeout, mapping Postgres errors to HttpErrors. */
@@ -571,7 +631,8 @@ async function rankedPage(
   ast: QueryNode | null,
   page: Required<SearchOptions>,
 ): Promise<{ hits: SearchHit[]; hasMore: boolean }> {
-  if (page.sort === "relevance" && ast && usesInfix(ast) && infixOnlyInTier2(ast)) {
+  // Sound for every query shape: a note that needs the infix level always lands in tier 2 (tierExpr).
+  if (page.sort === "relevance" && ast && usesInfix(ast)) {
     const quick = await runPage(tx, vaultId, ast, page, false);
     if (quick.hasMore && quick.nextTier !== null && quick.nextTier <= 1) return quick;
   }
@@ -623,12 +684,14 @@ async function runPage(
     // The tier comes from a lateral (below); only the vector that matched is ranked. ts_rank, not
     // ts_rank_cd: the cover density pass costs as much again on common words, and the tier and the
     // A-D weights already carry most of the ordering.
+    const tier = (ast && tierExpr(ast)?.expr) ?? sql`0`;
     rankCols = sql`, t.tier,
       case t.tier when 0 then ts_rank(${note.search}, ${tsq(SIMPLE, hq)}, 32)
-        when 1 then 0.5 * ts_rank(${note.searchStem}, ${stemQuery(sq)}, 32) else 0 end
+        when 1 then 0.5 * greatest(ts_rank(${note.search}, ${tsq(SIMPLE, hq)}, 32), ts_rank(${note.searchStem}, ${stemQuery(sq)}, 32))
+        else 0 end
         + case when public.nexus_fold(${note.name}) = ${fold(joined)} then 1 else 0 end
         + 0.01 / (1 + extract(epoch from (now() - ${note.updatedAt})) / 86400) as score`;
-    tierJoin = sql`cross join lateral (select case when ${strictMatch(hq)} then 0 when ${note.searchStem} @@ ${stemQuery(sq)} then 1 else 2 end as tier) as t`;
+    tierJoin = sql`cross join lateral (select ${tier} as tier) as t`;
     order = sql`tier asc, score desc, ${note.updatedAt} desc, ${note.path} asc`;
   } else if (hasText) {
     order = sql`${note.updatedAt} desc, ${note.path} asc`;
@@ -637,20 +700,37 @@ async function runPage(
   }
 
   // Snippet: the plain headline, then the stemmed ones, then a regex window marked in SQL, then
-  // (infix only) a raw window around the first occurrence that is marked here.
+  // (infix only) a raw window around the first occurrence that is marked here. The stemmed
+  // headlines also take the prefix words (stemmed like the text), so a tier-1 note that mixes
+  // prefix and stem matches ("rea runs" on "reading and running") gets both marked; such a note
+  // starts with them, as the plain headline would mark only its prefix words.
   const opts = HEADLINE_OPTS;
+  const byTier = !!(hq && sq) && page.sort === "relevance";
   const layers: { name: string; expr: SQL }[] = [];
-  if (hq) layers.push({ name: "h1", expr: sql`ts_headline(${SIMPLE}, p.content, ${tsq(SIMPLE, hq)}, ${opts})` });
+  if (hq) {
+    const plain = sql`ts_headline(${SIMPLE}, p.content, ${tsq(SIMPLE, hq)}, ${opts})`;
+    layers.push({ name: "h1", expr: byTier ? sql`case when p.tier = 1 then null else ${plain} end` : plain });
+  }
   if (sq) {
-    layers.push({ name: "h2", expr: sql`ts_headline(${ENGLISH}, p.content, ${tsq(ENGLISH, sq)}, ${opts})` });
-    layers.push({ name: "h3", expr: sql`ts_headline(${INDONESIAN}, p.content, ${tsq(INDONESIAN, sq)}, ${opts})` });
+    const stemmed = (config: SQL) => (hq ? sql`(${tsq(config, sq)} || ${tsq(config, hq)})` : tsq(config, sq));
+    layers.push({ name: "h2", expr: sql`ts_headline(${ENGLISH}, p.content, ${stemmed(ENGLISH)}, ${opts})` });
+    layers.push({ name: "h3", expr: sql`ts_headline(${INDONESIAN}, p.content, ${stemmed(INDONESIAN)}, ${opts})` });
+  }
+  if (byTier && hq) {
+    // A tier-1 note whose stemmed headlines marked nothing: the plain one it skipped.
+    layers.push({
+      name: "h1b",
+      expr: sql`case when p.tier = 1 then ts_headline(${SIMPLE}, p.content, ${tsq(SIMPLE, hq)}, ${opts}) else h1.s end`,
+    });
   }
   if (regexes.length) {
     const { source, caseSensitive } = regexes[0];
     const flags = caseSensitive ? "" : "i";
+    // A regex that can match empty text (/x*/, /a?/) would get an empty mark pair between every two
+    // characters: such a regex gets a plain window instead (it marks nothing useful anyway).
     layers.push({
       name: "h4",
-      expr: sql`regexp_replace(substr(p.content, greatest(regexp_instr(p.content, ${source}, 1, 1, 0, ${flags}) - 80, 1), 240), ${source}, ${`${MARK_START}\\&${MARK_STOP}`}, ${`${flags}g`})`,
+      expr: sql`case when '' ~ ${source} then substr(p.content, 1, 240) else regexp_replace(substr(p.content, greatest(regexp_instr(p.content, ${source}, 1, 1, 0, ${flags}) - 80, 1), 240), ${source}, ${`${MARK_START}\\&${MARK_STOP}`}, ${`${flags}g`}) end`,
     });
   }
   const laterals: SQL[] = [];
@@ -679,7 +759,9 @@ async function runPage(
     (w) => sql`(length(p.search_fold) - length(replace(p.search_fold, ${fold(w)}, ''))) / greatest(length(${fold(w)}), 1)`,
   );
   for (const { source, caseSensitive } of regexes.slice(0, 2)) {
-    counts.push(sql`(select count(*) from regexp_matches(p.content, ${source}, ${caseSensitive ? "g" : "gi"}))`);
+    // regexp_count, not regexp_matches: no array per match. A regex that matches empty text would
+    // count every character position of the note, so it adds nothing.
+    counts.push(sql`(case when '' ~ ${source} then 0 else regexp_count(p.content, ${source}, 1, ${caseSensitive ? "" : "i"}) end)`);
   }
   const countCol = counts.length ? sql.join(counts, sql` + `) : sql`0`;
 
@@ -822,7 +904,8 @@ async function suggestQuery(vaultId: string, query: string, ast: QueryNode): Pro
             select n.search from ${note} as n
             where n.vault_id = ${vaultId} and n.id in (
               select ${note.id} from ${note}
-              where ${sql.join(typoPieces(w).map((piece) => sql`${note.searchFold} like ${foldedContains(piece)}`), sql` or `)}
+              where ${note.vaultId} = ${vaultId}
+                and (${sql.join(typoPieces(w).map((piece) => sql`${note.searchFold} like ${foldedContains(piece)}`), sql` or `)})
             )
             limit ${FUZZY_CANDIDATES}
           ) as c, unnest(c.search) as u
@@ -846,10 +929,26 @@ async function suggestQuery(vaultId: string, query: string, ast: QueryNode): Pro
   }
   if (!replacements.size) return null;
 
-  let corrected = query;
-  for (const [from, to] of replacements) corrected = replaceWord(corrected, from, to);
-  corrected = corrected.slice(0, MAX_QUERY_LENGTH);
+  const corrected = correctQuery(query, positiveTextSpans(ast), replacements).slice(0, MAX_QUERY_LENGTH);
   return corrected !== query ? corrected : null;
+}
+
+/**
+ * `query` with the misspelt words replaced, but only inside `spans` (the positive text terms as the
+ * parser read them), so the same word as an operator value (path:, tag:, file:, a property) or an
+ * excluded word keeps its spelling.
+ */
+export function correctQuery(query: string, spans: [number, number][], replacements: Map<string, string>): string {
+  let out = "";
+  let pos = 0;
+  for (const [start, end] of spans) {
+    if (start < pos) continue; // overlapping (never expected)
+    let part = query.slice(start, end);
+    for (const [from, to] of replacements) part = replaceWord(part, from, to);
+    out += query.slice(pos, start) + part;
+    pos = end;
+  }
+  return out + query.slice(pos);
 }
 
 /**

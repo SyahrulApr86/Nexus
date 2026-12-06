@@ -1,9 +1,12 @@
 // Search benchmark: seeds a vault of realistic notes into a disposable database, times the real
 // search engine (src/lib/search.ts, bundled with esbuild) on representative queries and prints
 // p50/p95 per query. With --explain it also prints EXPLAIN ANALYZE for the main query shapes, to
-// confirm the GIN (tsvector) and trigram indexes are used.
+// confirm the vault-leading GIN (tsvector) and trigram indexes are used.
 //
-//   BENCH_DATABASE_URL=postgres://…/nexus_test_x node scripts/bench-search.mjs [--notes 10000] [--runs 20] [--explain] [--reseed]
+//   BENCH_DATABASE_URL=postgres://…/nexus_test_x node scripts/bench-search.mjs [--notes 10000] [--other-notes 20000] [--runs 20] [--explain] [--reseed]
+//
+// --other-notes also seeds another user's vault of that size (default 20000; 0 for none): a search
+// must cost what the searched vault holds, not what every tenant on the server holds.
 //
 // The database must already be migrated (scripts/migrate.mjs). A database named exactly "nexus"
 // (the dev database) is refused. The URL is never printed: it contains the password.
@@ -19,12 +22,14 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const { values: args } = parseArgs({
   options: {
     notes: { type: "string", default: "10000" },
+    "other-notes": { type: "string", default: "20000" },
     runs: { type: "string", default: "20" },
     explain: { type: "boolean", default: false },
     reseed: { type: "boolean", default: false },
   },
 });
 const NOTES = Math.max(1, Number(args.notes) || 10_000);
+const OTHER_NOTES = Math.max(0, Number(args["other-notes"]) || 0);
 const RUNS = Math.max(3, Number(args.runs) || 20);
 
 const url = process.env.BENCH_DATABASE_URL ?? process.env.TEST_DATABASE_URL;
@@ -182,26 +187,28 @@ function noteContent(i) {
 
 const client = postgres(url, { max: 4, onnotice: () => {} });
 const USER = "bench-search-user";
+const OTHER_USER = "bench-search-other";
 
-async function seedVault() {
-  await client`insert into "user" (id, name, email) values (${USER}, 'Bench', 'bench-search@example.test') on conflict (id) do nothing`;
-  let [v] = await client`select id from vault where owner_id = ${USER} and name = 'Bench' limit 1`;
+/** The vault `name` of `user`, filled up to `count` notes (emptied first with --reseed). */
+async function seedVault(user, name, count) {
+  await client`insert into "user" (id, name, email) values (${user}, ${name}, ${`${user}@example.test`}) on conflict (id) do nothing`;
+  let [v] = await client`select id from vault where owner_id = ${user} and name = ${name} limit 1`;
   if (v && args.reseed) {
     await client`delete from vault where id = ${v.id}`;
     v = undefined;
   }
-  if (!v) [v] = await client`insert into vault (owner_id, name) values (${USER}, 'Bench') returning id`;
+  if (!v) [v] = await client`insert into vault (owner_id, name) values (${user}, ${name}) returning id`;
   const [{ n }] = await client`select count(*)::int as n from note where vault_id = ${v.id}`;
-  if (n >= NOTES) {
-    console.log(`Vault already has ${n} notes (pass --reseed to rebuild).`);
+  if (n >= count) {
+    console.log(`Vault ${name} already has ${n} notes (pass --reseed to rebuild).`);
     return v.id;
   }
   const started = performance.now();
   const BATCH = 500;
-  for (let i = n; i < NOTES; i += BATCH) {
+  for (let i = n; i < count; i += BATCH) {
     const rows = [];
     const tagRows = [];
-    for (let j = i; j < Math.min(NOTES, i + BATCH); j++) {
+    for (let j = i; j < Math.min(count, i + BATCH); j++) {
       const { content, frontmatter } = noteContent(j);
       const name = `${topicWord()} ${topicWord()} ${j}`;
       const path = `${pick(FOLDERS)}/${name}`;
@@ -213,7 +220,7 @@ async function seedVault() {
     const ids = new Map(inserted.map((r) => [r.path, r.id]));
     const tags = tagRows.map((t) => ({ note_id: ids.get(t.path), vault_id: v.id, tag: t.tag }));
     if (tags.length) await client`insert into tag ${client(tags, "note_id", "vault_id", "tag")} on conflict do nothing`;
-    process.stdout.write(`\rSeeded ${Math.min(NOTES, i + BATCH)}/${NOTES} notes`);
+    process.stdout.write(`\rSeeded ${Math.min(count, i + BATCH)}/${count} notes in vault ${name}`);
   }
   await client`analyze note`;
   await client`analyze tag`;
@@ -324,16 +331,16 @@ async function bench(engine, vaultId) {
 async function explain(vaultId) {
   const v = vaultId;
   const shapes = [
-    ["strict word (GIN note_search_idx)", (tx) => tx`explain (analyze, costs off) select id from note where vault_id = ${v} and search @@ to_tsquery('public.nexus_simple', 'project:*')`],
-    ["stem (GIN note_search_stem_idx)", (tx) => tx`explain (analyze, costs off) select id from note where vault_id = ${v} and search_stem @@ (to_tsquery('public.nexus_english', 'studying') || to_tsquery('public.nexus_indonesian', 'studying'))`],
-    ["infix (trigram note_search_fold_trgm_idx)", (tx) => tx`explain (analyze, costs off) select id from note where vault_id = ${v} and search_fold like '%' || public.nexus_fold('ookshel') || '%'`],
+    ["strict word (GIN note_vault_search_idx)", (tx) => tx`explain (analyze, costs off) select id from note where vault_id = ${v} and search @@ to_tsquery('public.nexus_simple', 'project:*')`],
+    ["stem (GIN note_vault_search_stem_idx)", (tx) => tx`explain (analyze, costs off) select id from note where vault_id = ${v} and search_stem @@ (to_tsquery('public.nexus_english', 'studying') || to_tsquery('public.nexus_indonesian', 'studying'))`],
+    ["infix (trigram note_vault_search_fold_trgm_idx)", (tx) => tx`explain (analyze, costs off) select id from note where vault_id = ${v} and search_fold like '%' || public.nexus_fold('ookshel') || '%'`],
     ["word candidates as the engine builds them (UNION of the three index arms)", (tx) => tx`explain (analyze, costs off) select id from note where vault_id = ${v} and id in (
         select id from note where search @@ to_tsquery('public.nexus_simple', 'notebook:*')
         union select id from note where search_stem @@ (to_tsquery('public.nexus_english', 'notebook') || to_tsquery('public.nexus_indonesian', 'notebook'))
-        union select id from note where search_fold like '%' || public.nexus_fold('notebook') || '%')`],
-    ["file: (trigram note_name_fold_trgm_idx)", (tx) => tx`explain (analyze, costs off) select id from note where vault_id = ${v} and public.nexus_fold(name) like '%' || public.nexus_fold('roadmap') || '%'`],
+        union select id from note where vault_id = ${v} and search_fold like '%' || public.nexus_fold('notebook') || '%')`],
+    ["file: (trigram note_vault_name_fold_trgm_idx)", (tx) => tx`explain (analyze, costs off) select id from note where vault_id = ${v} and public.nexus_fold(name) like '%' || public.nexus_fold('roadmap') || '%'`],
     ["typo candidates (LIKE on word pieces, trigram index)", (tx) => tx`explain (analyze, costs off) select n.search from note n where n.vault_id = ${v} and n.id in (
-        select id from note where search_fold like '%' || public.nexus_fold('refri') || '%' or search_fold like '%' || public.nexus_fold('grator') || '%') limit 40`],
+        select id from note where vault_id = ${v} and (search_fold like '%' || public.nexus_fold('refri') || '%' or search_fold like '%' || public.nexus_fold('grator') || '%')) limit 40`],
   ];
   for (const [label, q] of shapes) {
     const rows = await client.begin(async (tx) => {
@@ -346,7 +353,8 @@ async function explain(vaultId) {
 }
 
 try {
-  const vaultId = await seedVault();
+  const vaultId = await seedVault(USER, "Bench", NOTES);
+  if (OTHER_NOTES) await seedVault(OTHER_USER, "Other", OTHER_NOTES);
   const engine = await loadEngine();
   await bench(engine, vaultId);
   if (args.explain) await explain(vaultId);

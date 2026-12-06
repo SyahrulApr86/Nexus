@@ -177,10 +177,11 @@ export const note = pgTable(
   (t) => [
     uniqueIndex("note_vault_path_uq").on(t.vaultId, t.path),
     index("note_vault_name_idx").on(t.vaultId, sql`lower(${t.name})`),
-    index("note_search_idx").using("gin", t.search),
-    index("note_search_stem_idx").using("gin", t.searchStem),
-    index("note_search_fold_trgm_idx").using("gin", sql`${t.searchFold} gin_trgm_ops`),
-    index("note_name_fold_trgm_idx").using("gin", sql`nexus_fold(${t.name}) gin_trgm_ops`),
+    // Search indexes lead with vault_id (btree_gin, migration 0009): a search scans only its vault.
+    index("note_vault_search_idx").using("gin", t.vaultId, t.search),
+    index("note_vault_search_stem_idx").using("gin", t.vaultId, t.searchStem),
+    index("note_vault_search_fold_trgm_idx").using("gin", t.vaultId, sql`${t.searchFold} gin_trgm_ops`),
+    index("note_vault_name_fold_trgm_idx").using("gin", t.vaultId, sql`nexus_fold(${t.name}) gin_trgm_ops`),
   ],
 );
 

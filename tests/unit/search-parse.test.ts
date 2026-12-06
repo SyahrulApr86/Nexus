@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { MARK_START, MARK_STOP, needsLineScan, parseQuery, parseSearchOptions, markFolded, typoPieces } from "@/lib/search";
-import { MAX_TERMS, positiveRegexes, positiveTexts, regexesOf, termsOf, toWords } from "@/lib/search/parse";
+import { HttpError } from "@/lib/session";
+import {
+  MARK_START,
+  MARK_STOP,
+  correctQuery,
+  needsLineScan,
+  parseQuery,
+  parseSearchOptions,
+  markFolded,
+  typoPieces,
+} from "@/lib/search";
+import { MAX_TERMS, positiveRegexes, positiveTextSpans, positiveTexts, regexesOf, termsOf, toWords } from "@/lib/search/parse";
 
 const text = (...words: string[]) => ({ type: "text", words });
 
@@ -283,9 +293,43 @@ describe("parseSearchOptions", () => {
     expect(parseSearchOptions({})).toEqual({ sort: "relevance", offset: 0, limit: 50 });
     expect(parseSearchOptions({ sort: "name", offset: "20", limit: "10" })).toEqual({ sort: "name", offset: 20, limit: 10 });
     expect(parseSearchOptions({ sort: "NAME", offset: "-1", limit: "0" })).toEqual({ sort: "relevance", offset: 0, limit: 1 });
-    expect(parseSearchOptions({ offset: "5000", limit: "999" })).toEqual({ sort: "relevance", offset: 1000, limit: 100 });
+    expect(parseSearchOptions({ offset: "1000", limit: "999" })).toEqual({ sort: "relevance", offset: 1000, limit: 100 });
     expect(parseSearchOptions({ offset: "1e3", limit: "abc" })).toEqual({ sort: "relevance", offset: 0, limit: 50 });
     for (const sort of ["relevance", "modified", "created", "name"]) expect(parseSearchOptions({ sort }).sort).toBe(sort);
+  });
+
+  it("refuses an offset past MAX_SEARCH_OFFSET with a 400 instead of serving the page at 1000", () => {
+    for (const offset of ["1001", "1050", "99999999999999999999"]) {
+      const err = (() => {
+        try {
+          return parseSearchOptions({ offset });
+        } catch (e) {
+          return e;
+        }
+      })();
+      expect(err).toBeInstanceOf(HttpError);
+      expect(err).toMatchObject({ status: 400 });
+    }
+  });
+});
+
+describe("positiveTextSpans / correctQuery (typo fallback rewrites)", () => {
+  const spans = (q: string) => positiveTextSpans(parseQuery(q)).map(([a, b]) => q.slice(a, b));
+  const fix = (q: string, from: string, to: string) => correctQuery(q, positiveTextSpans(parseQuery(q)), new Map([[from, to]]));
+
+  it("covers only positive text terms, not operator values, excluded words or match-case:", () => {
+    expect(spans("path:tomatos tomatos")).toEqual(["tomatos"]);
+    expect(spans('alpha "beta gamma" -delta content:eps match-case:Zeta')).toEqual(["alpha", "beta gamma", "eps"]);
+    expect(spans("file:x tag:y [p:z] line:(a -b) task:c /re/")).toEqual(["a", "c"]);
+    expect(spans("a OR (b -(c d))")).toEqual(["a", "b"]);
+  });
+
+  it("rewrites the misspelt word only where the parser read it as a positive word", () => {
+    expect(fix("path:tomatos tomatos", "tomatos", "tomatoes")).toBe("path:tomatos tomatoes");
+    expect(fix("tag:tomatos [veg:tomatos] -tomatos file:tomatos Tomatos", "tomatos", "tomatoes")).toBe(
+      "tag:tomatos [veg:tomatos] -tomatos file:tomatos tomatoes",
+    );
+    expect(fix('"red tomatos" line:(tomatos)', "tomatos", "tomatoes")).toBe('"red tomatoes" line:(tomatoes)');
   });
 });
 

@@ -3,7 +3,8 @@ import { handle, requireVault } from "@/lib/session";
 
 /**
  * GET /api/search?q=…&sort=relevance|modified|created|name&offset=0&limit=50
- * → { hits, hasMore, suggestion, fuzzy, terms }. Syntax: see src/lib/search/parse.ts.
+ * → { hits, hasMore, capped, suggestion, fuzzy, terms }. Syntax: see src/lib/search/parse.ts.
+ * An offset past MAX_SEARCH_OFFSET is a 400.
  */
 export async function GET(req: Request) {
   return handle(async () => {

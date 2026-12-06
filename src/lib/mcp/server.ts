@@ -5,7 +5,7 @@ import { canWrite, type TokenPrincipal } from "@/lib/api-tokens";
 import { createNote, renameNote, updateContent, LIMITS } from "@/lib/notes";
 import { basename, normalizePath } from "@/lib/markdown/parse";
 import { isCanvasPath } from "@/lib/canvas";
-import { MARK_START, MARK_STOP, search, type SearchHit } from "@/lib/search";
+import { MARK_START, MARK_STOP, MAX_SEARCH_OFFSET, search, type SearchHit } from "@/lib/search";
 import { HttpError, logError } from "@/lib/session";
 import { applyTemplate, renderTemplate } from "@/lib/templates";
 /* query-block */
@@ -142,12 +142,17 @@ export function buildServer(principal: TokenPrincipal): McpServer {
         const tail = [
           ...(!r.fuzzy && r.suggestion ? [`Did you mean "${r.suggestion}"?`] : []),
           ...(r.hasMore ? [`More results: call search_notes again with offset=${(offset ?? 0) + r.hits.length}.`] : []),
+          ...(r.capped
+            ? [`More notes match, but results past offset ${MAX_SEARCH_OFFSET} cannot be paged to. Narrow the query to reach them.`]
+            : []),
         ];
         const text = [...head, ...(lines.length ? lines : ["No notes match."]), ...tail].join("\n");
         return ok(text, {
           results: hits,
           hasMore: r.hasMore,
+          // search() reports hasMore only while the next offset is within the input schema's cap.
           nextOffset: r.hasMore ? (offset ?? 0) + r.hits.length : null,
+          capped: r.capped,
           suggestion: r.suggestion,
           fuzzy: r.fuzzy,
           terms: r.terms,

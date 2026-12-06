@@ -213,6 +213,30 @@ describeDb("MCP endpoint", () => {
     expect(part.text).toContain("offset=10");
   });
 
+  it("stops paging search_notes at the offset cap instead of offering an offset it refuses", async () => {
+    const rows = Array.from({ length: 1040 }, (_, i) => ({
+      vaultId: other,
+      path: `Bulk/${String(i).padStart(4, "0")}`,
+      name: String(i).padStart(4, "0"),
+      content: "plum",
+    }));
+    await db.insert(note).values(rows);
+    try {
+      const c = await connect(foreign);
+      const near = await tool(c, "search_notes", { query: "plum", sort: "name", offset: 980, limit: 20 });
+      expect(near.data).toMatchObject({ hasMore: true, nextOffset: 1000, capped: false });
+      const capped = await tool(c, "search_notes", { query: "plum", sort: "name", offset: 980, limit: 50 });
+      expect(capped.data).toMatchObject({ hasMore: false, nextOffset: null, capped: true });
+      expect(capped.text).not.toContain("offset=1030");
+      expect(capped.text).toContain("Narrow the query");
+      // The schema's own cap still applies, and the reported nextOffset is always accepted.
+      expect((await tool(c, "search_notes", { query: "plum", offset: 1000 })).isError).toBe(false);
+      expect((await tool(c, "search_notes", { query: "plum", offset: 1001 })).isError).toBe(true);
+    } finally {
+      await db.delete(note).where(inArray(note.path, rows.map((r) => r.path)));
+    }
+  });
+
   it("lists notes, folders, tags, recent notes and links", async () => {
     const c = await connect(read);
     const p1 = await tool(c, "list_notes", { folder: "Projects", limit: 1 });
