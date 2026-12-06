@@ -6,6 +6,7 @@ import {
   ArrowRight,
   BookOpen,
   CalendarDays,
+  MessagesSquare,
   FilePlus,
   FileSearch,
   Files,
@@ -66,6 +67,7 @@ import { PhonePresence } from "./collab/presence";
 
 /* daily */
 import { CalendarView } from "./right-views";
+import { AssistantPanel } from "@/components/ai/chat-panel"; // ai-chat
 import { adjacentDaily, dailyDate, startOfDay } from "./calendar/daily-dates";
 import { dailyConfig } from "./calendar/daily-prefs";
 /* end daily */
@@ -319,6 +321,7 @@ const RIGHT_VIEWS: { id: RightView; label: string; Icon: typeof Link2 }[] = [
   { id: "tags", label: "Tags", Icon: Hash },
   { id: "outline", label: "Outline", Icon: ListTree },
   { id: "calendar", label: "Calendar", Icon: CalendarDays }, // daily
+  { id: "assistant", label: "Assistant", Icon: MessagesSquare }, // ai-chat
 ];
 
 /** The focused note's name. The tree knows it before the note body loads, so a heading does not change mid-load. */
@@ -335,7 +338,7 @@ function RightSidebar() {
   );
   const open = drawer === "right";
   const current = RIGHT_VIEWS.find((v) => v.id === view)!;
-  const aboutNote = view !== "tags" && view !== "calendar"; // daily: the calendar is about the vault, not the note
+  const aboutNote = view !== "tags" && view !== "calendar" && view !== "assistant"; // daily: the calendar is about the vault, not the note
   const heading = aboutNote && noteName ? `${current.label} for ${noteName}` : current.label;
   return (
     <aside
@@ -345,8 +348,8 @@ function RightSidebar() {
       aria-modal={open || undefined}
       tabIndex={-1}
       inert={!!drawer && !open}
-      className={`fixed inset-y-0 right-0 z-40 flex w-[85vw] max-w-80 flex-col border-l border-mist bg-raised shadow-[var(--shadow-float)] outline-none transition-[transform,visibility] duration-200 ease-[var(--ease-out-quint)] max-lg:pr-[env(safe-area-inset-right)]
-        lg:static lg:z-auto lg:w-[288px] lg:max-w-none lg:shrink-0 lg:translate-x-0 lg:border-border lg:bg-sheet lg:shadow-none lg:visible
+      className={`fixed inset-y-0 right-0 z-40 flex ${view === "assistant" ? "w-[92vw] max-w-[420px]" : "w-[85vw] max-w-80"} flex-col border-l border-mist bg-raised shadow-[var(--shadow-float)] outline-none transition-[transform,visibility] duration-200 ease-[var(--ease-out-quint)] max-lg:pr-[env(safe-area-inset-right)]
+        lg:static lg:z-auto ${view === "assistant" ? "lg:w-[360px]" : "lg:w-[288px]"} lg:max-w-none lg:shrink-0 lg:translate-x-0 lg:border-border lg:bg-sheet lg:shadow-none lg:visible
         ${open ? "visible translate-x-0" : "invisible translate-x-full"}
         ${rightOpen ? "lg:flex" : "lg:hidden"}`}
       style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
@@ -359,6 +362,12 @@ function RightSidebar() {
         onSelect={actions.setRightView}
         className="flex h-10 shrink-0 items-stretch gap-0.5 border-b border-border px-2 pointer-coarse:h-12"
       />
+      {/* ai-chat: the assistant manages its own scrolling (messages above, the input pinned below). */}
+      {view === "assistant" ? (
+        <div id="right-panel" role="tabpanel" aria-labelledby={`right-tab-${view}`} className="flex min-h-0 flex-1 flex-col">
+          <AssistantPanel />
+        </div>
+      ) : (
       <div id="right-panel" role="tabpanel" aria-labelledby={`right-tab-${view}`} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-6">
         {/* The view's name, then the note it is about; a long name wraps once, then ends with an ellipsis. */}
         <h2 className="px-2 pb-1 pt-4" title={heading}>
@@ -376,6 +385,7 @@ function RightSidebar() {
         {view === "outline" && <OutlineView />}
         {view === "calendar" && <CalendarView />}
       </div>
+      )}
     </aside>
   );
 }
@@ -685,6 +695,7 @@ function Shell() {
       { id: "daily-prev", label: "Open previous daily note", run: () => stepDaily(-1) },
       { id: "daily-next", label: "Open next daily note", run: () => stepDaily(1) },
       { id: "calendar", label: "Show calendar", run: () => a.showRight("calendar") },
+      { id: "assistant", label: "Ask the assistant", run: () => a.showRight("assistant") }, // ai-chat
       /* end daily */
       /* focus */
       { id: "focus", label: focusOn ? "Exit focus mode" : "Enter focus mode", shortcut: FOCUS_SHORTCUT, run: toggleFocusMode },

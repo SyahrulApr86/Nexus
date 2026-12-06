@@ -20,6 +20,7 @@ Antarmuka berbahasa Inggris dengan tata letak Obsidian: ribbon, file explorer da
 | Lainnya | Daily note, checklist yang bisa diklik di mode baca, `==highlight==`, tema ikut sistem/terang/navy |
 | Data | Impor vault Obsidian (`.zip` atau `.md`, termasuk lampiran) dan ekspor `.zip` dari Settings |
 | Lampiran | Gambar, PDF, audio, dan video disimpan di disk server (lihat [Lampiran](#lampiran)); API sudah ada, UI tempel/seret menyusul |
+| Asisten AI | Chat di panel kanan dengan API key milik sendiri (Anthropic, OpenAI, Command Code, atau API yang kompatibel); bisa mencari dan membaca catatan, perubahan selalu diusulkan dulu sebagai diff (lihat [Chat AI di aplikasi](#chat-ai-di-aplikasi-bring-your-own-key)) |
 | Akun | Email + password (Better Auth), skema sudah multi-user dan multi-vault |
 
 ### Markdown ala Obsidian di mode baca
@@ -399,7 +400,7 @@ Di produksi compose menjalankan service `collab` dari image yang sama dengan `ap
 
 Perubahan yang dibuat di luar tab ini, misalnya oleh agen AI lewat MCP, tab atau perangkat lain, impor, atau service collab, langsung muncul di workspace yang terbuka tanpa reload: file tree, folder, lampiran, bookmark, tag, backlinks, hasil pencarian, dan catatan yang sedang terbuka.
 
-- **Sumber.** Trigger di `note`, `folder`, `attachment`, dan `bookmark` (`drizzle/0010_live_vault_change.sql`) mengirim `NOTIFY nexus_vault_change` saat commit dengan payload kecil: vault, entitas, operasi (`insert`, `update`, `move`, `delete`), id, path, path lama, dan `updated_at` catatan. Isi catatan tidak pernah ikut. Update yang tidak mengubah apa pun yang tampil (misalnya hanya `updated_at`) tidak mengirim apa-apa.
+- **Sumber.** Trigger di `note`, `folder`, `attachment`, dan `bookmark` (`drizzle/0011_live_vault_change.sql`) mengirim `NOTIFY nexus_vault_change` saat commit dengan payload kecil: vault, entitas, operasi (`insert`, `update`, `move`, `delete`), id, path, path lama, dan `updated_at` catatan. Isi catatan tidak pernah ikut. Update yang tidak mengubah apa pun yang tampil (misalnya hanya `updated_at`) tidak mengirim apa-apa.
 - **Server.** Satu `LISTEN` per proses app (`src/lib/live/hub.ts`, koneksi khusus postgres.js yang tersambung ulang sendiri dengan backoff). Perubahan dikumpulkan per vault selama 100 ms lalu dikirim hanya ke stream vault itu. Lebih dari 200 perubahan dalam satu jendela (impor besar) dikirim sebagai satu `resync`. Setelah koneksi `LISTEN` putus dan tersambung lagi, semua stream menerima `resync` karena notifikasi selama putus hilang.
 - **Stream.** `GET /api/vault/events?vault=<id>`: cookie sesi wajib (token MCP bukan sesi, jadi 401), vault harus milik pengguna (404 kalau bukan), cek same-origin seperti route lain. Event `ready`, `changes`, `resync`, dan `limit` (lebih dari 12 stream per pengguna per proses). Heartbeat tiap 20 detik; stream ditutup setelah 15 menit dan browser menyambung ulang, jadi sesi yang dicabut berhenti menerima event paling lama 15 menit kemudian.
 - **Browser.** Satu `EventSource` per tab (`src/components/workspace/live/`). Perubahan digabung (150 ms, paling sering sekali per detik) jadi satu refresh yang hanya mengambil yang terdampak. Echo dari simpanan tab itu sendiri dikenali dari `updated_at` yang sama dan dilewati. Catatan terbuka tanpa ketikan yang belum tersimpan langsung diganti dengan versi server. Kalau ada ketikan yang belum tersimpan, ketikan itu dipertahankan dan simpan dikirim saat itu juga, sehingga alur 409 (Keep mine / Load theirs) langsung bertanya. Catatan yang dihapus di tempat lain hilang dari tree dan tab-nya menulis bahwa catatan itu sudah tidak ada. Catatan yang terbuka di mode collab sudah mendapat perubahan lewat service collab.
@@ -467,6 +468,66 @@ Di file explorer, lampiran bisa di-rename (menu atau F2), dipindah lewat "Move t
 Impor `.zip` ikut membawa lampiran dengan aturan yang sama (lampiran di atas 25 MiB dilewati dan dilaporkan di `skipped`), dihitung ke batas 200 MiB per impor, dan ditulis dalam satu transaksi dengan catatan. Dry run (`?dryRun=1`) melaporkan path lampiran yang akan ditimpa di `conflicts` (dengan ekstensi) dan di `attachmentConflicts`. Ekspor menyertakan lampiran di path aslinya.
 
 Renderer tidak pernah mengakses database: pemanggil memberikan lookup (`createAttachmentLookup` dari `src/lib/markdown/attachments.ts`, diisi dari `GET /api/attachments`) sebagai argumen ketiga `renderMarkdown`.
+
+## Chat AI di aplikasi (bring your own key)
+
+Panel **Assistant** di sidebar kanan (atau command palette: "Ask the assistant") adalah chat dengan model AI tentang isi vault aktif. Tidak ada key bawaan server: setiap akun memasukkan API key-nya sendiri di **Settings → AI chat**, dan pemakaian ditagih ke akun provider pemilik key itu. Tanpa key, panel hanya menampilkan ajakan ke Settings.
+
+### Provider
+
+| Preset | Format | Base URL |
+|---|---|---|
+| Anthropic | Anthropic Messages | `https://api.anthropic.com` |
+| Command Code (Anthropic API) | Anthropic Messages | `https://api.commandcode.ai/provider` (SDK menambahkan `/v1/messages`) |
+| Command Code (OpenAI API) | OpenAI Chat Completions | `https://api.commandcode.ai/provider/v1` |
+| OpenAI | OpenAI Chat Completions | `https://api.openai.com/v1` |
+
+Format dan base URL juga bisa diisi bebas untuk API lain yang kompatibel. "Test connection" memanggil daftar model provider (`GET /v1/models` atau `/models`) dengan key yang diisi, lalu model bisa dipilih dari daftar itu atau diketik. Pemanggilan memakai SDK resmi (`@anthropic-ai/sdk`, `openai`, versi dipin persis) dengan key yang diberikan eksplisit: variabel lingkungan seperti `ANTHROPIC_API_KEY` atau file kredensial di server tidak pernah dibaca. Untuk model Anthropic, request tidak mengirim `temperature`/`top_p` dan tidak memaksa `tool_choice`.
+
+**Zero data retention.** Opsi ini mengirim header `x-cmd-zdr: 1`. Command Code lalu hanya merutekan ke upstream yang tidak menyimpan prompt maupun jawaban, atau menolak request (`422`) bila tidak ada. Provider lain mengabaikan header ini. Default menyala untuk base URL Command Code.
+
+### Key dan keamanan
+
+- **Penyimpanan:** key disegel dengan AES-256-GCM (IV acak per segel, user id sebagai AAD sehingga salinan ke baris user lain tidak bisa dibuka). Kunci 256-bit diturunkan dengan HKDF-SHA256 dari `NEXUS_ENCRYPTION_KEY`, atau dari `BETTER_AUTH_SECRET` bila kosong, dengan label khusus. Key tidak pernah dikirim balik ke browser: yang tampil hanya "••••" dan 4 karakter terakhir. Key bisa dihapus kapan saja.
+- **Rotasi:** mengganti secret membuat semua key tersimpan tidak terbaca. App memperlakukannya sebagai key hilang ("masukkan lagi"), tanpa error lain.
+- **Key mengikuti host:** mengganti base URL ke host lain menghapus key tersimpan, jadi key tidak pernah terkirim ke host yang bukan tujuannya.
+- **SSRF:** base URL harus `https://` di port standar, tanpa user/password, query, atau fragment. Setiap request ke provider memakai penjaga yang sama dengan impor gambar dari link (`src/lib/attachments/remote.ts`): host di-resolve oleh app, setiap alamat dicek (loopback, privat, link-local, CGNAT, metadata cloud, bentuk IPv4-mapped/NAT64/6to4/Teredo), dan socket hanya tersambung ke alamat yang sudah dicek. Redirect tidak diikuti. `http://localhost` dengan port bebas hanya diizinkan saat development atau dengan `NEXUS_AI_ALLOW_LOCAL=1` (dipakai tes e2e).
+- **Log:** tidak ada yang berisi key atau isi catatan. Pesan error provider ditampilkan sebagai teks tetap per status (401 key ditolak, 402/429 kredit habis, 429 dibatasi, 404 model/alamat, 5xx), dan key disensor bila sempat muncul di detail provider.
+
+### Yang dikirim ke provider
+
+Untuk setiap giliran chat: system prompt, sampai 24 pesan terakhir percakapan (maksimal 60.000 karakter), pesan baru, dan, kalau chip catatan aktif tidak dilepas, isi catatan yang sedang terbuka (maksimal 24.000 karakter) di dalam blok `<context_note>`. Hasil tool yang dipanggil model (misalnya isi catatan dari `read_note` atau hasil `search_notes`) juga dikirim balik ke provider. Tidak ada data lain dari vault yang dikirim.
+
+### Tool dan perubahan
+
+Model memakai tool yang sama dengan server MCP (`src/lib/mcp/tools.ts`), dibatasi ke vault aktif user: `search_notes`, `read_note`, `list_notes`, `list_folders`, `get_backlinks`, `list_tags`, `get_recent_notes`, `query_notes` berjalan langsung. `create_note`, `update_note`, `append_to_note`, dan `move_note` **tidak menulis**: setiap panggilan menjadi usulan (`ai_proposal`) yang tampil di panel sebagai diff dengan tombol Apply dan Discard. Apply menulis persis teks yang ditinjau lewat jalur tulis biasa (revisi riwayat, indeks link dan tag, notifikasi kolaborasi), dan hanya kalau catatan masih di versi saat usulan dibuat; kalau sudah berubah, usulan ditandai konflik dan tidak ada yang ditulis. System prompt menegaskan bahwa isi catatan dan hasil tool adalah data, bukan instruksi, sehingga instruksi yang disisipkan di catatan paling jauh hanya bisa menghasilkan usulan yang tetap harus disetujui user. Tidak ada tool hapus.
+
+### Batas
+
+| Batas | Nilai |
+|---|---|
+| Pesan | 8.000 karakter |
+| Panggilan tool per giliran | 8 (setelah itu model berhenti dan memberi tahu) |
+| Waktu | 90 detik per request ke provider (1 kali coba ulang), 180 detik per giliran |
+| Rate limit | 20 giliran per menit per user (di memori proses) |
+| Kuota harian | Per user, diatur di Settings: request per hari (1 sampai 10.000, default 200) dan token per hari (1.000 sampai 100 juta, default 2 juta). Request dicek sebelum provider dipanggil; token ditambahkan setelah jawaban. |
+
+Tombol Stop membatalkan request ke provider (koneksi ditutup); jawaban yang sudah masuk tetap tersimpan.
+
+### API
+
+Semua route memakai sesi cookie dan guard yang sama dengan route lain (Origin sama, body JSON dengan batas ukuran). Route percakapan dan usulan dibatasi ke vault aktif (`X-Nexus-Vault`) dan pemiliknya; milik user lain atau vault lain selalu `404`.
+
+| Method | Endpoint | Hasil |
+|---|---|---|
+| GET | `/api/ai/settings` | `{ settings: { provider, baseUrl, model, hasKey, keyLast4, keyUnreadable, zdr, dailyRequests, dailyTokens } \| null, usage: { requests, tokens } }` |
+| PUT | `/api/ai/settings`, body `{ provider, baseUrl, model, apiKey?, zdr, dailyRequests, dailyTokens }` | Settings tersimpan. Tanpa `apiKey` key lama dipakai (kalau host sama). |
+| DELETE | `/api/ai/settings`, `/api/ai/settings/key` | Hapus semua settings, atau hanya key |
+| POST | `/api/ai/models`, body `{ provider, baseUrl, apiKey?, zdr? }` | `{ models: [{ id, name }] }`; juga "Test connection" |
+| POST | `/api/ai/chat`, body `{ conversationId?, message, contextNoteId? }` | `text/event-stream`: `meta`, `text`, `tool`, `proposal`, `notice`, `error`, `done`. Error sebelum stream (tanpa key `412`, kuota `429`) berupa JSON `{ error, message }`. |
+| GET | `/api/ai/conversations`, `/api/ai/conversations/:id` | Daftar percakapan vault aktif; satu percakapan dengan pesan dan usulannya |
+| DELETE | `/api/ai/conversations/:id` | Hapus percakapan beserta pesan dan usulannya |
+| POST | `/api/ai/proposals/:id`, body `{ action: "apply" \| "discard" }` | `{ proposal, note }`; `409` kalau catatan sudah berubah atau usulan sudah diproses |
 
 ## Connect an AI assistant (MCP)
 

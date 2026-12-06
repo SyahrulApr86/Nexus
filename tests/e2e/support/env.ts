@@ -9,6 +9,9 @@ import os from "node:os";
 
 export const E2E_PORT = Number(process.env.E2E_PORT ?? 3104);
 export const BASE_URL = `http://localhost:${E2E_PORT}`;
+/** The scripted fake AI provider for the assistant spec (tests/fake-provider/server.mjs). */
+export const FAKE_AI_PORT = Number(process.env.E2E_FAKE_AI_PORT ?? 3299);
+export const FAKE_AI_URL = `http://127.0.0.1:${FAKE_AI_PORT}`;
 
 /**
  * The database the app under test connects to. On CI the workflow's Postgres service (trust auth,

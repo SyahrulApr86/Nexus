@@ -23,7 +23,7 @@ const ENTITIES = new Set<string>(["note", "folder", "attachment", "bookmark"]);
 const OPS = new Set<string>(["insert", "update", "move", "delete"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A NOTIFY payload from drizzle/0010_live_vault_change.sql, or null when it is not one. */
+/** A NOTIFY payload from drizzle/0011_live_vault_change.sql, or null when it is not one. */
 export function parseChange(payload: string): VaultChange | null {
   let raw: unknown;
   try {

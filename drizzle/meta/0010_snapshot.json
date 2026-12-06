@@ -1,5 +1,5 @@
 {
-  "id": "69c77649-ec95-4430-9ede-d49ee0588030",
+  "id": "dd788d3a-f888-4ebd-aff9-a7a61cc9925c",
   "prevId": "4ebc105a-60d2-44eb-a054-58f7e56504c2",
   "version": "7",
   "dialect": "postgresql",
@@ -100,27 +100,638 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "account_user_id_user_id_fk": {
           "name": "account_user_id_user_id_fk",
           "tableFrom": "account",
+          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ai_conversation": {
+      "name": "ai_conversation",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vault_id": {
+          "name": "vault_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'New chat'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_conversation_owner_idx": {
+          "name": "ai_conversation_owner_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "vault_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_conversation_vault_idx": {
+          "name": "ai_conversation_vault_idx",
+          "columns": [
+            {
+              "expression": "vault_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_conversation_user_id_user_id_fk": {
+          "name": "ai_conversation_user_id_user_id_fk",
+          "tableFrom": "ai_conversation",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_conversation_vault_id_vault_id_fk": {
+          "name": "ai_conversation_vault_id_vault_id_fk",
+          "tableFrom": "ai_conversation",
+          "tableTo": "vault",
+          "columnsFrom": [
+            "vault_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ai_message": {
+      "name": "ai_message",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tools": {
+          "name": "tools",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_message_conversation_idx": {
+          "name": "ai_message_conversation_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_message_conversation_id_ai_conversation_id_fk": {
+          "name": "ai_message_conversation_id_ai_conversation_id_fk",
+          "tableFrom": "ai_message",
+          "tableTo": "ai_conversation",
+          "columnsFrom": [
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_message_role_check": {
+          "name": "ai_message_role_check",
+          "value": "\"ai_message\".\"role\" in ('user', 'assistant')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_proposal": {
+      "name": "ai_proposal",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vault_id": {
+          "name": "vault_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tool": {
+          "name": "tool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note_id": {
+          "name": "note_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "new_path": {
+          "name": "new_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "before": {
+          "name": "before",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "after": {
+          "name": "after",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "base_updated_at": {
+          "name": "base_updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ai_proposal_conversation_idx": {
+          "name": "ai_proposal_conversation_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_proposal_message_idx": {
+          "name": "ai_proposal_message_idx",
+          "columns": [
+            {
+              "expression": "message_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_proposal_vault_idx": {
+          "name": "ai_proposal_vault_idx",
+          "columns": [
+            {
+              "expression": "vault_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_proposal_user_idx": {
+          "name": "ai_proposal_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_proposal_conversation_id_ai_conversation_id_fk": {
+          "name": "ai_proposal_conversation_id_ai_conversation_id_fk",
+          "tableFrom": "ai_proposal",
+          "tableTo": "ai_conversation",
+          "columnsFrom": [
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_proposal_message_id_ai_message_id_fk": {
+          "name": "ai_proposal_message_id_ai_message_id_fk",
+          "tableFrom": "ai_proposal",
+          "tableTo": "ai_message",
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_proposal_user_id_user_id_fk": {
+          "name": "ai_proposal_user_id_user_id_fk",
+          "tableFrom": "ai_proposal",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ai_proposal_vault_id_vault_id_fk": {
+          "name": "ai_proposal_vault_id_vault_id_fk",
+          "tableFrom": "ai_proposal",
+          "tableTo": "vault",
+          "columnsFrom": [
+            "vault_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_proposal_status_check": {
+          "name": "ai_proposal_status_check",
+          "value": "\"ai_proposal\".\"status\" in ('pending', 'applied', 'discarded', 'conflict')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_setting": {
+      "name": "ai_setting",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "base_url": {
+          "name": "base_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "key_cipher": {
+          "name": "key_cipher",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_last4": {
+          "name": "key_last4",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "zdr": {
+          "name": "zdr",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "daily_requests": {
+          "name": "daily_requests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 200
+        },
+        "daily_tokens": {
+          "name": "daily_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 2000000
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ai_setting_user_id_user_id_fk": {
+          "name": "ai_setting_user_id_user_id_fk",
+          "tableFrom": "ai_setting",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_setting_provider_check": {
+          "name": "ai_setting_provider_check",
+          "value": "\"ai_setting\".\"provider\" in ('anthropic', 'openai')"
+        },
+        "ai_setting_caps_check": {
+          "name": "ai_setting_caps_check",
+          "value": "\"ai_setting\".\"daily_requests\" between 1 and 10000 and \"ai_setting\".\"daily_tokens\" between 1000 and 100000000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_usage": {
+      "name": "ai_usage",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requests": {
+          "name": "requests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "tokens": {
+          "name": "tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ai_usage_user_id_user_id_fk": {
+          "name": "ai_usage_user_id_user_id_fk",
+          "tableFrom": "ai_usage",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "ai_usage_user_id_day_pk": {
+          "name": "ai_usage_user_id_day_pk",
+          "columns": [
+            "user_id",
+            "day"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -211,9 +822,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "api_token_user_idx": {
           "name": "api_token_user_idx",
@@ -226,9 +837,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "api_token_vault_idx": {
           "name": "api_token_vault_idx",
@@ -241,37 +852,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "api_token_user_id_user_id_fk": {
           "name": "api_token_user_id_user_id_fk",
           "tableFrom": "api_token",
+          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "api_token_vault_id_vault_id_fk": {
           "name": "api_token_vault_id_vault_id_fk",
           "tableFrom": "api_token",
+          "tableTo": "vault",
           "columnsFrom": [
             "vault_id"
           ],
-          "tableTo": "vault",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -356,9 +967,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "attachment_vault_sha_idx": {
           "name": "attachment_vault_sha_idx",
@@ -377,24 +988,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "attachment_vault_id_vault_id_fk": {
           "name": "attachment_vault_id_vault_id_fk",
           "tableFrom": "attachment",
+          "tableTo": "vault",
           "columnsFrom": [
             "vault_id"
           ],
-          "tableTo": "vault",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -450,37 +1061,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "bookmark_vault_id_vault_id_fk": {
           "name": "bookmark_vault_id_vault_id_fk",
           "tableFrom": "bookmark",
+          "tableTo": "vault",
           "columnsFrom": [
             "vault_id"
           ],
-          "tableTo": "vault",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "bookmark_note_id_note_id_fk": {
           "name": "bookmark_note_id_note_id_fk",
           "tableFrom": "bookmark",
+          "tableTo": "note",
           "columnsFrom": [
             "note_id"
           ],
-          "tableTo": "note",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -539,24 +1150,24 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "folder_vault_id_vault_id_fk": {
           "name": "folder_vault_id_vault_id_fk",
           "tableFrom": "folder",
+          "tableTo": "vault",
           "columnsFrom": [
             "vault_id"
           ],
-          "tableTo": "vault",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -613,37 +1224,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "link_source_id_note_id_fk": {
           "name": "link_source_id_note_id_fk",
           "tableFrom": "link",
+          "tableTo": "note",
           "columnsFrom": [
             "source_id"
           ],
-          "tableTo": "note",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "link_vault_id_vault_id_fk": {
           "name": "link_vault_id_vault_id_fk",
           "tableFrom": "link",
+          "tableTo": "vault",
           "columnsFrom": [
             "vault_id"
           ],
-          "tableTo": "vault",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -709,8 +1320,8 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "type": "stored",
-            "as": "setweight(to_tsvector('public.nexus_simple'::regconfig, coalesce(\"name\", '')), 'A')\n || setweight(to_tsvector('public.nexus_simple'::regconfig, regexp_replace(coalesce(\"content\", ''), '^(?!#{1,6}[ \\t]).*$', '', 'gn')), 'B')\n || setweight(to_tsvector('public.nexus_simple'::regconfig, replace(regexp_replace(coalesce(\"content\", ''), '#([[:alnum:]_/-]+)|[^#]+|#', ' \\1 ', 'g'), '/', ' ')), 'C')\n || setweight(jsonb_to_tsvector('public.nexus_simple'::regconfig, coalesce(\"frontmatter\", '{}'::jsonb), '[\"string\", \"numeric\", \"boolean\"]'::jsonb), 'C')\n || setweight(to_tsvector('public.nexus_simple'::regconfig, coalesce(\"content\", '')), 'D')"
+            "as": "setweight(to_tsvector('public.nexus_simple'::regconfig, coalesce(\"name\", '')), 'A')\n || setweight(to_tsvector('public.nexus_simple'::regconfig, regexp_replace(coalesce(\"content\", ''), '^(?!#{1,6}[ \\t]).*$', '', 'gn')), 'B')\n || setweight(to_tsvector('public.nexus_simple'::regconfig, replace(regexp_replace(coalesce(\"content\", ''), '#([[:alnum:]_/-]+)|[^#]+|#', ' \\1 ', 'g'), '/', ' ')), 'C')\n || setweight(jsonb_to_tsvector('public.nexus_simple'::regconfig, coalesce(\"frontmatter\", '{}'::jsonb), '[\"string\", \"numeric\", \"boolean\"]'::jsonb), 'C')\n || setweight(to_tsvector('public.nexus_simple'::regconfig, coalesce(\"content\", '')), 'D')",
+            "type": "stored"
           }
         },
         "search_stem": {
@@ -719,8 +1330,8 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "type": "stored",
-            "as": "setweight(to_tsvector('public.nexus_english'::regconfig, coalesce(\"name\", '')), 'A')\n || setweight(to_tsvector('public.nexus_english'::regconfig, left(coalesce(\"content\", ''), 262144)), 'D')\n || setweight(to_tsvector('public.nexus_indonesian'::regconfig, coalesce(\"name\", '')), 'A')\n || setweight(to_tsvector('public.nexus_indonesian'::regconfig, left(coalesce(\"content\", ''), 262144)), 'D')"
+            "as": "setweight(to_tsvector('public.nexus_english'::regconfig, coalesce(\"name\", '')), 'A')\n || setweight(to_tsvector('public.nexus_english'::regconfig, left(coalesce(\"content\", ''), 262144)), 'D')\n || setweight(to_tsvector('public.nexus_indonesian'::regconfig, coalesce(\"name\", '')), 'A')\n || setweight(to_tsvector('public.nexus_indonesian'::regconfig, left(coalesce(\"content\", ''), 262144)), 'D')",
+            "type": "stored"
           }
         },
         "search_fold": {
@@ -729,8 +1340,8 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "type": "stored",
-            "as": "public.nexus_fold(coalesce(\"name\", '') || chr(10) || coalesce(\"content\", ''))"
+            "as": "public.nexus_fold(coalesce(\"name\", '') || chr(10) || coalesce(\"content\", ''))",
+            "type": "stored"
           }
         },
         "created_at": {
@@ -766,9 +1377,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "note_vault_name_idx": {
           "name": "note_vault_name_idx",
@@ -781,15 +1392,15 @@
             },
             {
               "expression": "lower(\"name\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "note_vault_search_idx": {
           "name": "note_vault_search_idx",
@@ -808,9 +1419,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gin",
-          "concurrently": false
+          "with": {}
         },
         "note_vault_search_stem_idx": {
           "name": "note_vault_search_stem_idx",
@@ -829,9 +1440,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gin",
-          "concurrently": false
+          "with": {}
         },
         "note_vault_search_fold_trgm_idx": {
           "name": "note_vault_search_fold_trgm_idx",
@@ -844,15 +1455,15 @@
             },
             {
               "expression": "\"search_fold\" gin_trgm_ops",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gin",
-          "concurrently": false
+          "with": {}
         },
         "note_vault_name_fold_trgm_idx": {
           "name": "note_vault_name_fold_trgm_idx",
@@ -865,30 +1476,30 @@
             },
             {
               "expression": "nexus_fold(\"name\") gin_trgm_ops",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "gin",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "note_vault_id_vault_id_fk": {
           "name": "note_vault_id_vault_id_fk",
           "tableFrom": "note",
+          "tableTo": "vault",
           "columnsFrom": [
             "vault_id"
           ],
-          "tableTo": "vault",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -958,9 +1569,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "note_revision_vault_idx": {
           "name": "note_revision_vault_idx",
@@ -973,37 +1584,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "note_revision_note_id_note_id_fk": {
           "name": "note_revision_note_id_note_id_fk",
           "tableFrom": "note_revision",
+          "tableTo": "note",
           "columnsFrom": [
             "note_id"
           ],
-          "tableTo": "note",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "note_revision_vault_id_vault_id_fk": {
           "name": "note_revision_vault_id_vault_id_fk",
           "tableFrom": "note_revision",
+          "tableTo": "vault",
           "columnsFrom": [
             "vault_id"
           ],
-          "tableTo": "vault",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1046,15 +1657,15 @@
         "note_ydoc_note_id_note_id_fk": {
           "name": "note_ydoc_note_id_note_id_fk",
           "tableFrom": "note_ydoc",
+          "tableTo": "note",
           "columnsFrom": [
             "note_id"
           ],
-          "tableTo": "note",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1129,34 +1740,34 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "session_user_id_user_id_fk": {
           "name": "session_user_id_user_id_fk",
           "tableFrom": "session",
+          "tableTo": "user",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "session_token_unique": {
           "name": "session_token_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "token"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1224,9 +1835,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "share_note_idx": {
           "name": "share_note_idx",
@@ -1239,9 +1850,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "share_vault_idx": {
           "name": "share_vault_idx",
@@ -1254,37 +1865,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "share_vault_id_vault_id_fk": {
           "name": "share_vault_id_vault_id_fk",
           "tableFrom": "share",
+          "tableTo": "vault",
           "columnsFrom": [
             "vault_id"
           ],
-          "tableTo": "vault",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "share_note_id_note_id_fk": {
           "name": "share_note_id_note_id_fk",
           "tableFrom": "share",
+          "tableTo": "note",
           "columnsFrom": [
             "note_id"
           ],
-          "tableTo": "note",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1339,37 +1950,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "tag_note_id_note_id_fk": {
           "name": "tag_note_id_note_id_fk",
           "tableFrom": "tag",
+          "tableTo": "note",
           "columnsFrom": [
             "note_id"
           ],
-          "tableTo": "note",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "tag_vault_id_vault_id_fk": {
           "name": "tag_vault_id_vault_id_fk",
           "tableFrom": "tag",
+          "tableTo": "vault",
           "columnsFrom": [
             "vault_id"
           ],
-          "tableTo": "vault",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1442,10 +2053,10 @@
       "uniqueConstraints": {
         "user_email_unique": {
           "name": "user_email_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "email"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1495,24 +2106,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "vault_owner_id_user_id_fk": {
           "name": "vault_owner_id_user_id_fk",
           "tableFrom": "vault",
+          "tableTo": "user",
           "columnsFrom": [
             "owner_id"
           ],
-          "tableTo": "user",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1576,9 +2187,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1591,10 +2202,10 @@
   },
   "enums": {},
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

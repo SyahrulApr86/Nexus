@@ -5,7 +5,7 @@ import { parseChange, type VaultChange } from "./change";
 /*
  * Live vault changes, one process-wide hub.
  *
- * Triggers on note, folder, attachment and bookmark (drizzle/0010_live_vault_change.sql) NOTIFY
+ * Triggers on note, folder, attachment and bookmark (drizzle/0011_live_vault_change.sql) NOTIFY
  * 'nexus_vault_change' with a small JSON payload on every commit, whatever made the change: the
  * web app, MCP, an import, another device, the collab service. This hub holds ONE LISTEN for the
  * whole process (postgres.js keeps it on a dedicated connection and re-listens with backoff after a

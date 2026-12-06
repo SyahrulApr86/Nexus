@@ -249,7 +249,7 @@ export type RightView = CookieRightView;
 const cookieRightView = (v: RightView): CookieRightView => v;
 /* end daily */
 export type SaveState = "saved" | "dirty" | "saving" | "error" | "signedOut";
-export type SettingsSection = "general" | "editor" | "files" | "vault" | "integrations" | "account" | "hotkeys";
+export type SettingsSection = "general" | "editor" | "files" | "vault" | "ai" | "integrations" | "account" | "hotkeys";
 /** A cached note. `rev` changes only when the server text replaced what the editor showed. */
 export type CachedNote = FullNote & { rev: number };
 export type NoteError = { status: number; message: string };

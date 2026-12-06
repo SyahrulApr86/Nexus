@@ -13,7 +13,7 @@ import type { LiveMessage } from "@/lib/live/hub";
 import { describeDb } from "./fixtures";
 
 /*
- * Live vault changes end to end: the triggers in drizzle/0010_live_vault_change.sql, the
+ * Live vault changes end to end: the triggers in drizzle/0011_live_vault_change.sql, the
  * process-wide hub (src/lib/live/hub.ts) and the event stream route (GET /api/vault/events).
  */
 
