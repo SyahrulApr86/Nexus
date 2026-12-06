@@ -51,26 +51,37 @@ Browser mengunci `Ctrl+N`, `Ctrl+T`, `Ctrl+W`, dan `Ctrl+Tab`, jadi aksi itu mem
 
 ### Sintaks pencarian
 
-Kotak Search memakai operator ala Obsidian. Huruf besar/kecil tidak dibedakan, termasuk nama operator dan `OR`.
+Kotak Search memakai operator ala Obsidian. Huruf besar/kecil dan aksen tidak dibedakan (`cafe` menemukan `café`), termasuk nama operator dan `OR`.
 
 | Sintaks | Arti | Contoh |
 |---|---|---|
-| `kata kata` | Semua kata harus ada, dicocokkan sebagai awalan (`rea` menemukan `reading`) | `rapat anggaran` |
+| `kata kata` | Semua kata harus ada. Satu kata cocok sebagai awalan (`rea` menemukan `reading`), lewat stem Inggris/Indonesia (`running` menemukan `runs`, `makanan` menemukan `makan`), dan mulai 3 huruf juga di dalam kata (`book` menemukan `notebook`), dengan peringkat menurun dalam urutan itu | `rapat anggaran` |
 | `"frasa"` | Kata berurutan, kata terakhir sebagai awalan | `"daftar bacaan"` |
-| `-kata`, `-"frasa"` | Kecualikan; berlaku juga untuk operator dan grup | `rendang -santan`, `-tag:arsip`, `-(a OR b)` |
+| `-kata`, `-"frasa"` | Kecualikan (hanya pencocokan awalan, jadi `-art` tidak membuang `start`); berlaku juga untuk operator dan grup | `rendang -santan`, `-tag:arsip`, `-(a OR b)` |
 | `a OR b` | Salah satu cocok. Spasi (AND) mengikat lebih kuat: `a b OR c` berarti `(a b) OR c` | `rendang OR soto` |
 | `( … )` | Pengelompokan | `(rendang OR soto) tag:resep` |
-| `file:teks` | Nama catatan mengandung teks | `file:roadmap`, `file:"rapat mingguan"` |
-| `path:teks` | Path catatan mengandung teks (cari per folder) | `path:Projects/Nexus` |
-| `tag:#nama` atau `tag:nama` | Catatan punya tag itu atau tag turunannya (`nama/…`) | `tag:project` juga menemukan `#project/nexus` |
-| `line:( … )` | Semua term ada di baris yang sama | `line:(campur tepung)`, `line:"brown fox"`, `line:(mix -flour)` |
+| `file:teks` | Nama catatan mengandung teks (tanpa beda aksen) | `file:roadmap`, `file:"rapat mingguan"` |
+| `path:teks` | Path catatan mengandung teks | `path:Nexus/Road` |
+| `path:Folder/` | Diakhiri `/`: path diawali folder itu (bukan sekadar mengandung) | `path:"Projects/"` |
+| `tag:#nama`, `tag:nama`, `#nama` | Catatan punya tag itu atau tag turunannya (`nama/…`) | `tag:project` juga menemukan `#project/nexus` |
+| `line:( … )` | Semua term ada di baris yang sama | `line:(campur tepung)`, `line:(mix -flour)` |
+| `section:( … )` | Semua term ada di satu bagian heading (dari heading sampai heading berikutnya) | `section:(anggaran review)` |
+| `task:teks`, `task-todo:teks`, `task-done:teks` | Baris tugas (`- [ ]`, `- [x]`, juga `*` dan `1.`) yang berisi teks; `task-todo:` saja berarti tugas apa pun yang belum dicentang | `task-todo:susu` |
+| `content:teks` | Hanya isi catatan, bukan namanya | `content:roadmap` |
+| `match-case:Kata`, `ignore-case:kata` | Peka huruf besar/kecil; `ignore-case:` adalah bawaan | `match-case:JIRA` |
+| `[prop]`, `[prop:nilai]` | Frontmatter punya properti itu, atau nilainya mengandung teks; array cocok kalau salah satu elemennya cocok | `[status:done]`, `[status:"in progress"]`, `[tags:(a OR b)]` |
+| `/regex/` | Regex POSIX pada isi catatan (tanpa beda huruf besar/kecil kecuali `match-case:/Regex/`), maksimal 100 karakter | `/jira-[0-9]{4}/` |
 
-- Query kosong atau yang hanya berisi operator (misalnya `tag:resep` atau `-draft`) mengembalikan catatan yang lolos filter, urut path, tanpa snippet. Snippet dengan penanda `<< >>` hanya muncul kalau ada kata atau frasa positif.
-- Input rusak tidak menghasilkan error: kutip yang tidak ditutup berlaku sampai akhir, sedangkan kurung yang tidak seimbang, `-` sendirian, `OR` yang menggantung, dan operator kosong diabaikan. Query dipotong 200 karakter dan hasil maksimal 50 catatan. Untuk mencari kata "or", tulis `"or"`.
-- Setiap kata disaring menjadi huruf (beserta tanda diakritiknya), angka, `_`, dan `-` sebelum masuk `to_tsquery`, jadi karakter seperti `' & | ! : * ( ) \` tidak pernah menjadi sintaks tsquery. Semua nilai dari query dikirim sebagai parameter SQL lewat template `sql` Drizzle, wildcard `LIKE` (`%`, `_`, `\`) di-escape, dan setiap query selalu dibatasi `vault_id` milik user.
-- Kata dan frasa dicocokkan ke kolom `note.search` (tsvector `simple` dengan indeks GIN), satu `@@` per kelompok AND/OR, sehingga indeks GIN tetap terpakai.
-- `line:` dijalankan di SQL, bukan dengan regex atau filter di TypeScript: konten dipecah per baris dengan `string_to_table`, lalu tiap baris diuji dengan `to_tsvector('simple', baris) @@ to_tsquery(...)`. Aturan katanya sama dengan pencarian biasa (awalan, frasa, negasi), tidak ada regex yang dibangun dari input user, dan isi catatan tidak perlu dikirim ke aplikasi. Kandidat dipersempit dulu oleh indeks GIN sebelum baris dipecah.
-- Implementasi: `src/lib/search.ts` (`parseQuery` mengubah query menjadi AST, lalu AST diterjemahkan ke SQL).
+- Urutan bawaan adalah relevansi: tingkat cocok (awalan, lalu stem, lalu di dalam kata), dihitung per kata lalu diambil yang terburuk (untuk `OR`, cabang terbaik yang benar-benar cocok), jadi `rea runs` menaruh catatan berisi "reading" dan "running" di atas catatan yang hanya cocok lewat "area"; lalu `ts_rank` dengan bobot nama (A) > heading (B) > tag dan nilai properti (C) > isi (D), bonus untuk nama yang persis sama, dan sedikit bonus untuk catatan yang baru diubah. Urutan lain: `modified`, `created`, `name`.
+- `GET /api/search?q=…&sort=relevance|modified|created|name&offset=0&limit=50` mengembalikan `{ hits, hasMore, capped, suggestion, fuzzy, terms }`. Tiap hit berisi sampai 3 `snippets` (dan `snippet`, yang pertama) dengan kata yang cocok diapit U+0002 dan U+0003; karakter itu dibuang dari isi catatan sebelum snippet dibuat, jadi penandanya tidak pernah bentrok dengan markdown. `matchCount` adalah perkiraan jumlah kemunculan, `terms` kata positif untuk highlight di klien. `limit` maksimal 100, `offset` maksimal 1000 (lebih dari itu dijawab `400`, bukan dibulatkan ke halaman 1000). `hasMore` hanya `true` kalau halaman berikutnya masih bisa diminta; kalau masih ada hasil tetapi di atas offset 1000, `hasMore` `false` dan `capped` `true` (persempit query). Regex yang bisa cocok dengan teks kosong (misalnya `/x*/`) tetap menyaring, tetapi tidak diberi tanda di snippet dan tidak dihitung di `matchCount`.
+- Typo: kalau hasil kosong atau sangat sedikit, kata yang tidak ada di vault dikoreksi ke kata vault yang paling mirip (trigram). Hanya kata positif yang diganti; kata yang sama di nilai operator (`path:`, `tag:`, `file:`, properti) atau di pengecualian tetap. Tanpa hasil sama sekali, hasil dari query yang dikoreksi langsung ditampilkan (`fuzzy: true`); dengan sedikit hasil, koreksinya ditawarkan sebagai `suggestion` ("Did you mean …?"). Langkah ini dibatasi 1,5 detik dan sejumlah catatan kandidat; kalau lewat, tidak ada saran.
+- Query kosong atau yang hanya berisi operator (misalnya `tag:resep` atau `-draft`) mengembalikan catatan yang lolos filter, urut path, tanpa snippet.
+- Input rusak tidak menghasilkan error: kutip, kurung siku, atau regex yang tidak ditutup berlaku sampai akhir, sedangkan kurung yang tidak seimbang, `-` sendirian, `OR` yang menggantung, dan operator kosong diabaikan. Query dipotong 200 karakter. Untuk mencari kata "or", tulis `"or"`. Regex yang tidak valid atau terlalu panjang dijawab `400`; pencarian yang melewati batas waktu 5 detik (misalnya regex yang lambat) dijawab `503`.
+- Setiap kata disaring menjadi huruf (beserta tanda diakritiknya), angka, `_`, dan `-` sebelum masuk `to_tsquery`, jadi karakter seperti `' & | ! : * ( ) \` tidak pernah menjadi sintaks tsquery. Semua nilai dari query (termasuk regex dan nama properti) dikirim sebagai parameter SQL lewat template `sql` Drizzle, wildcard `LIKE` (`%`, `_`, `\`) di-escape, dan setiap query selalu dibatasi `vault_id` milik user.
+- Indeks (migrasi `0008` dan `0009`, ekstensi `pg_trgm`, `unaccent`, dan `btree_gin`): `note.search` (tsvector berbobot, konfigurasi `nexus_simple` = simple + unaccent), `note.search_stem` (stem `nexus_english` dan `nexus_indonesian`), `note.search_fold` (nama dan isi, huruf kecil tanpa aksen, trigram untuk pencarian di dalam kata dan typo), dan trigram pada nama yang dilipat untuk `file:`. Keempatnya GIN dengan `vault_id` sebagai kolom pertama. Kandidat dikumpulkan dari indeks dulu (UNION/INTERSECT per term), baru kondisi lengkapnya diuji, jadi kata yang jarang tetap cepat di vault besar. Lookup yang harus dicek ulang per baris (di dalam kata, frasa, `content:`, kandidat typo) dibatasi ke vault di dalam indeks, jadi catatan vault lain tidak ikut dicek; kata biasa dicari lewat indeks tanpa filter vault (tidak perlu cek ulang), karena dengan filter vault planner cenderung memilih "semua catatan vault lalu disaring" untuk kata umum, yang beberapa kali lebih lambat.
+- `line:`, `task:`, dan `section:` dijalankan di SQL: isi dipecah per baris atau per bagian heading, lalu tiap bagian diuji dengan `to_tsvector`/`to_tsquery`, tanpa regex dari input user. Kandidat dipersempit indeks GIN dulu; term tanpa kata wajib (misalnya `line:-x` atau `task-todo:` saja) hanya memindai 2000 catatan yang terakhir diubah.
+- Benchmark: `BENCH_DATABASE_URL=postgres://…/nexus_test_x node scripts/bench-search.mjs [--notes 10000] [--other-notes 20000] [--explain]` mengisi vault 10.000 catatan di database tes (database bernama `nexus` ditolak) ditambah vault milik user lain berisi 20.000 catatan (`--other-notes 0` untuk tanpa), supaya biaya dari tenant lain ikut terukur, lalu mencetak p50/p95 per jenis query dan, dengan `--explain`, rencana `EXPLAIN ANALYZE` untuk memastikan indeks GIN dan trigram terpakai.
+- Implementasi: `src/lib/search/parse.ts` (parser, AST) dan `src/lib/search.ts` (AST ke SQL, peringkat, snippet, typo).
 
 <!-- query-block -->
 ### Blok query
@@ -290,7 +301,8 @@ src/lib/notes.ts              logika vault: CRUD, indexing link/tag, rename + re
 src/lib/attachments.ts        lampiran: unggah, daftar, hapus, kuota, impor/ekspor (satu transaksi dengan catatan)
 src/lib/attachments/          deteksi tipe dari magic bytes (sniff.ts), aturan path, penyimpanan blob di disk
 src/lib/markdown/attachments.ts  lookup lampiran ala Obsidian dan render gambar/audio/video/kartu PDF
-src/lib/search.ts             pencarian ala Obsidian: parser query (AST) dan penerjemahnya ke SQL, dipakai /api/search
+src/lib/search.ts             pencarian ala Obsidian: AST ke SQL, peringkat, snippet, typo; dipakai /api/search dan MCP
+src/lib/search/parse.ts       parser query pencarian (murni, tanpa database)
 src/lib/history.ts            riwayat catatan: kebijakan snapshot, retensi, baca revisi
 src/lib/bookmarks.ts          bookmark: tambah, hapus, urutkan
 src/lib/markdown/parse.ts     ekstraksi wikilink, tag, heading, frontmatter (dipakai server dan client)
@@ -486,7 +498,7 @@ Claude Desktop: file `claude_desktop_config.json` menjalankan server lokal (stdi
 
 | Tool | Scope | Isi |
 |---|---|---|
-| `search_notes` | read | Sintaks pencarian app (`tag:`, `path:`, `file:`, `line:`, frasa, `-`, `OR`), maksimal 50 hasil dengan snippet |
+| `search_notes` | read | Sintaks pencarian app (lihat [Sintaks pencarian](#sintaks-pencarian)), `sort` dan `offset` untuk halaman berikutnya (`nextOffset` tidak pernah melewati batas offset 1000; di batas itu `capped: true`), maksimal 50 hasil dengan sampai 3 snippet bertanda `<< >>`, `hasMore`, dan saran ejaan |
 | `read_note` | read | Per `path` (atau nama catatan) atau `id`: markdown, properti frontmatter, tag, `updatedAt`. Catatan panjang dipotong per 50.000 karakter dengan penanda dan `offset`/`limit` |
 | `list_notes` | read | Per folder, urut path, halaman sampai 500 dengan `cursor` |
 | `list_folders` | read | Semua folder, termasuk yang kosong |

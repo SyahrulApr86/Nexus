@@ -100,6 +100,22 @@ const tsvector = customType<{ data: string }>({
   },
 });
 
+/*
+ * Generated search columns. They depend on the pg_trgm/unaccent extensions, the nexus_fold()
+ * function and the nexus_simple / nexus_english / nexus_indonesian text search configurations,
+ * all created by migration 0008.
+ */
+const SEARCH_VECTOR_SQL = `setweight(to_tsvector('public.nexus_simple'::regconfig, coalesce("name", '')), 'A')
+ || setweight(to_tsvector('public.nexus_simple'::regconfig, regexp_replace(coalesce("content", ''), '^(?!#{1,6}[ \\t]).*$', '', 'gn')), 'B')
+ || setweight(to_tsvector('public.nexus_simple'::regconfig, replace(regexp_replace(coalesce("content", ''), '#([[:alnum:]_/-]+)|[^#]+|#', ' \\1 ', 'g'), '/', ' ')), 'C')
+ || setweight(jsonb_to_tsvector('public.nexus_simple'::regconfig, coalesce("frontmatter", '{}'::jsonb), '["string", "numeric", "boolean"]'::jsonb), 'C')
+ || setweight(to_tsvector('public.nexus_simple'::regconfig, coalesce("content", '')), 'D')`;
+const SEARCH_STEM_SQL = `setweight(to_tsvector('public.nexus_english'::regconfig, coalesce("name", '')), 'A')
+ || setweight(to_tsvector('public.nexus_english'::regconfig, left(coalesce("content", ''), 262144)), 'D')
+ || setweight(to_tsvector('public.nexus_indonesian'::regconfig, coalesce("name", '')), 'A')
+ || setweight(to_tsvector('public.nexus_indonesian'::regconfig, left(coalesce("content", ''), 262144)), 'D')`;
+const SEARCH_FOLD_SQL = `public.nexus_fold(coalesce("name", '') || chr(10) || coalesce("content", ''))`;
+
 /** A vault = one Obsidian-style folder of notes. A user may own many. */
 export const vault = pgTable(
   "vault",
@@ -143,9 +159,15 @@ export const note = pgTable(
     name: text("name").notNull(),
     content: text("content").notNull().default(""),
     frontmatter: jsonb("frontmatter").$type<Record<string, unknown>>(),
-    search: tsvector("search").generatedAlwaysAs(
-      sql`to_tsvector('simple', coalesce("name", '') || ' ' || coalesce("content", ''))`,
-    ),
+    /*
+     * Search columns (migration 0008, see src/lib/search.ts). `search`: accent-folded words with
+     * weights: name A, headings B, tags and frontmatter values C, body D. `search_stem`: the same
+     * text stemmed in English and Indonesian (body capped so huge notes stay under the tsvector
+     * size limit). `search_fold`: lowercased, accent-folded name and body for trigram infix/fuzzy.
+     */
+    search: tsvector("search").generatedAlwaysAs(sql`${sql.raw(SEARCH_VECTOR_SQL)}`),
+    searchStem: tsvector("search_stem").generatedAlwaysAs(sql`${sql.raw(SEARCH_STEM_SQL)}`),
+    searchFold: text("search_fold").generatedAlwaysAs(sql`${sql.raw(SEARCH_FOLD_SQL)}`),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -155,7 +177,11 @@ export const note = pgTable(
   (t) => [
     uniqueIndex("note_vault_path_uq").on(t.vaultId, t.path),
     index("note_vault_name_idx").on(t.vaultId, sql`lower(${t.name})`),
-    index("note_search_idx").using("gin", t.search),
+    // Search indexes lead with vault_id (btree_gin, migration 0009): a search scans only its vault.
+    index("note_vault_search_idx").using("gin", t.vaultId, t.search),
+    index("note_vault_search_stem_idx").using("gin", t.vaultId, t.searchStem),
+    index("note_vault_search_fold_trgm_idx").using("gin", t.vaultId, sql`${t.searchFold} gin_trgm_ops`),
+    index("note_vault_name_fold_trgm_idx").using("gin", t.vaultId, sql`nexus_fold(${t.name}) gin_trgm_ops`),
   ],
 );
 

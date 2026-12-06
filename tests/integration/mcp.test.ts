@@ -182,6 +182,27 @@ describeDb("MCP endpoint", () => {
     const t = await tool(c, "search_notes", { query: "tag:#project" });
     expect((t.data.results as { path: string }[]).map((r) => r.path)).toEqual(["Projects/Roadmap"]);
 
+    // Snippets, paging, sort and the typo fallback.
+    const hit = (s.data.results as { path: string; snippets: string[]; matchCount: number }[]).find((h) => h.path === "Projects/Roadmap")!;
+    expect(hit.snippets[0]).toContain("<<Roadmap>>");
+    // The app's control-character marks are converted, in the text too.
+    expect(hit.snippets[0]).not.toMatch(/[\u0002\u0003]/);
+    expect(s.text).toContain("<<Roadmap>>");
+    expect(hit.matchCount).toBeGreaterThan(0);
+    expect(s.data).toMatchObject({ hasMore: false, nextOffset: null, suggestion: null, fuzzy: false, terms: ["roadmap"] });
+    const p1 = await tool(c, "search_notes", { query: "roadmap", sort: "name", limit: 1 });
+    expect(p1.data).toMatchObject({ hasMore: true, nextOffset: 1, results: [{ path: "Projects/MCP" }] });
+    expect(p1.text).toContain("offset=1");
+    const p2 = await tool(c, "search_notes", { query: "roadmap", sort: "name", limit: 1, offset: 1 });
+    expect(p2.data).toMatchObject({ hasMore: false, results: [{ path: "Projects/Roadmap" }] });
+    const typo = await tool(c, "search_notes", { query: "roadmpa" });
+    expect(typo.data).toMatchObject({ fuzzy: true, suggestion: "roadmap" });
+    expect(typo.text).toContain("showing results for");
+    expect((await tool(c, "search_notes", { query: "x", sort: "bogus" })).isError).toBe(true);
+    const bad = await tool(c, "search_notes", { query: "/(/" });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toMatch(/regular expression/i);
+
     const r = await tool(c, "read_note", { path: "Projects/Roadmap" });
     expect(r.data).toMatchObject({ path: "Projects/Roadmap", properties: { status: "active" }, tags: ["project/nexus"] });
     expect(r.text).toContain("user data");
@@ -190,6 +211,30 @@ describeDb("MCP endpoint", () => {
     const part = await tool(c, "read_note", { id: r.data.id, offset: 4, limit: 6 });
     expect(part.data).toMatchObject({ content: "status", offset: 4, nextOffset: 10 });
     expect(part.text).toContain("offset=10");
+  });
+
+  it("stops paging search_notes at the offset cap instead of offering an offset it refuses", async () => {
+    const rows = Array.from({ length: 1040 }, (_, i) => ({
+      vaultId: other,
+      path: `Bulk/${String(i).padStart(4, "0")}`,
+      name: String(i).padStart(4, "0"),
+      content: "plum",
+    }));
+    await db.insert(note).values(rows);
+    try {
+      const c = await connect(foreign);
+      const near = await tool(c, "search_notes", { query: "plum", sort: "name", offset: 980, limit: 20 });
+      expect(near.data).toMatchObject({ hasMore: true, nextOffset: 1000, capped: false });
+      const capped = await tool(c, "search_notes", { query: "plum", sort: "name", offset: 980, limit: 50 });
+      expect(capped.data).toMatchObject({ hasMore: false, nextOffset: null, capped: true });
+      expect(capped.text).not.toContain("offset=1030");
+      expect(capped.text).toContain("Narrow the query");
+      // The schema's own cap still applies, and the reported nextOffset is always accepted.
+      expect((await tool(c, "search_notes", { query: "plum", offset: 1000 })).isError).toBe(false);
+      expect((await tool(c, "search_notes", { query: "plum", offset: 1001 })).isError).toBe(true);
+    } finally {
+      await db.delete(note).where(inArray(note.path, rows.map((r) => r.path)));
+    }
   });
 
   it("lists notes, folders, tags, recent notes and links", async () => {

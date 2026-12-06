@@ -5,7 +5,7 @@ import { canWrite, type TokenPrincipal } from "@/lib/api-tokens";
 import { createNote, renameNote, updateContent, LIMITS } from "@/lib/notes";
 import { basename, normalizePath } from "@/lib/markdown/parse";
 import { isCanvasPath } from "@/lib/canvas";
-import { search } from "@/lib/search";
+import { MARK_START, MARK_STOP, MAX_SEARCH_OFFSET, search, type SearchHit } from "@/lib/search";
 import { HttpError, logError } from "@/lib/session";
 import { applyTemplate, renderTemplate } from "@/lib/templates";
 /* query-block */
@@ -106,6 +106,12 @@ function assertMarkdown(path: string) {
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
+/** Snippet marks as << >>. Any << or >> already in the snippet text stays as it is. */
+function toAngleMarks(h: SearchHit): SearchHit {
+  const conv = (t: string) => t.split(MARK_START).join("<<").split(MARK_STOP).join(">>");
+  return { ...h, snippet: conv(h.snippet), snippets: h.snippets.map(conv) };
+}
+
 export function buildServer(principal: TokenPrincipal): McpServer {
   const { vaultId } = principal;
   const writable = canWrite(principal.scope);
@@ -118,17 +124,39 @@ export function buildServer(principal: TokenPrincipal): McpServer {
     {
       title: "Search notes",
       description:
-        "Full-text search of the vault with the app's search syntax. Returns matching notes (id, path, name) and a snippet with matches marked << >>.",
+        "Full-text search of the vault with the app's search syntax. Returns matching notes (id, path, name, updatedAt), up to 3 snippets each with matches marked << >>, matchCount, hasMore for paging (pass offset to continue) and, when nothing or little matched, a suggested corrected query.",
       inputSchema: SearchNotesInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ query, limit }) =>
+    async ({ query, sort, offset, limit }) =>
       guard(async () => {
-        const hits = (await search(vaultId, query)).slice(0, limit ?? MCP_LIMITS.searchResults);
-        const text = hits.length
-          ? hits.map((h) => `- ${h.path} (id ${h.id})${h.snippet ? `\n  ${h.snippet.replace(/\s+/g, " ")}` : ""}`).join("\n")
-          : "No notes match.";
-        return ok(text, { results: hits });
+        const pageSize = limit ?? MCP_LIMITS.searchResults;
+        const r = await search(vaultId, query, { sort, offset, limit: pageSize });
+        // The app marks matches with control characters; agents get readable << >>.
+        const hits = r.hits.map(toAngleMarks);
+        const lines = hits.map(
+          (h) =>
+            `- ${h.path} (id ${h.id})${h.snippets.map((s) => `\n  ${s.replace(/\s+/g, " ")}`).join("")}`,
+        );
+        const head = r.fuzzy && r.suggestion ? [`No exact matches; showing results for "${r.suggestion}".`] : [];
+        const tail = [
+          ...(!r.fuzzy && r.suggestion ? [`Did you mean "${r.suggestion}"?`] : []),
+          ...(r.hasMore ? [`More results: call search_notes again with offset=${(offset ?? 0) + r.hits.length}.`] : []),
+          ...(r.capped
+            ? [`More notes match, but results past offset ${MAX_SEARCH_OFFSET} cannot be paged to. Narrow the query to reach them.`]
+            : []),
+        ];
+        const text = [...head, ...(lines.length ? lines : ["No notes match."]), ...tail].join("\n");
+        return ok(text, {
+          results: hits,
+          hasMore: r.hasMore,
+          // search() reports hasMore only while the next offset is within the input schema's cap.
+          nextOffset: r.hasMore ? (offset ?? 0) + r.hits.length : null,
+          capped: r.capped,
+          suggestion: r.suggestion,
+          fuzzy: r.fuzzy,
+          terms: r.terms,
+        });
       }),
   );
 
