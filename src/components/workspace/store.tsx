@@ -16,6 +16,8 @@ import {
   type RefObject,
 } from "react";
 import { ApiError, type ConflictNote, type FullNote, type Tree, type TreeNote } from "./api";
+import { merge3 } from "./conflict/merge"; // conflict-diff
+import { clearConflict, openConflict, setConflict, type ConflictChoice } from "./conflict/state"; // conflict-diff
 /* ---- offline track: start ---- */
 // The same API, with an offline layer: reads fall back to this device, edits queue in an outbox.
 import { offlineApi as api, clearOfflineData, unsyncedBeforeSignOut } from "./offline/offline-api";
@@ -293,6 +295,9 @@ function writeJSON(key: string, value: unknown) {
   } catch {}
 }
 
+/** After a graceful collab leave: how often, and how many times, to look for the service's write of the text. */
+const GRACEFUL_POLL_MS = 1500;
+const GRACEFUL_POLLS = 8;
 const SAVE_DELAY = 700;
 const RETRY_DELAY = 3000;
 /** live-sync: how many of this tab's latest save timestamps are kept per note to recognise echoes. */
@@ -524,12 +529,16 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
   /* live-sync: the updated_at (ms) of this tab's latest saves per note, so their echoes are skipped */
   const ownSaves = useRef(new Map<string, number[]>());
   const serverText = useRef(new Map<string, string>());
+  /* conflict-diff: the updatedAt `serverText` belongs to, so a 409 is merged three-way only against
+     the server text the save was really based on */
+  const textAt = useRef(new Map<string, string>());
+  const autoMerges = useRef(new Map<string, number>()); // merges in a row per note, so a merge loop gives up
   const conflicts = useRef(new Map<string, ConflictNote>()); // saves got 409: the note changed elsewhere
   const conflictToasts = useRef(new Map<string, number[]>());
   const force = useRef(new Set<string>()); // "Keep mine": the next save overwrites without a base
   const deleted = useRef(new Set<string>()); // deleted from this device: late saves for these are moot
   const renaming = useRef(0); // a rename is rewriting links on the server: saves wait so their base stays true
-  const resolveRef = useRef<(id: string, keep: "mine" | "theirs") => void>(() => {});
+  const resolveRef = useRef<(id: string, choice: ConflictChoice) => void>(() => {});
   /* collab-editor */
   const collabLive = useRef(new Set<string>()); // bound to the collab service: the server saves the text
   const baseReady = useRef(new Map<string, Promise<unknown>>()); // just left live mode: the save base is being refreshed
@@ -693,6 +702,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
           if (!older && (content === fresh.content || fresh.content === serverText.current.get(id) || !baseAt.current.has(id))) {
             baseAt.current.set(id, fresh.updatedAt);
             serverText.current.set(id, fresh.content);
+            textAt.current.set(id, fresh.updatedAt);
           }
           // A draft this device never managed to save, newer than the server copy.
           if (!cur && !editing) {
@@ -803,6 +813,8 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       }
       setSave("saving");
       const base = force.current.has(id) ? undefined : baseAt.current.get(id);
+      const at = textAt.current.get(id);
+      const baseText = base !== undefined && at === base ? serverText.current.get(id) : undefined;
       const run = (async () => {
         try {
           const r = await api.save(id, p.content, base);
@@ -811,6 +823,8 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
           ownSaves.current.set(id, [...(ownSaves.current.get(id) ?? []), Date.parse(r.updatedAt)].slice(-OWN_SAVES_KEPT)); // live-sync
           const before = serverText.current.get(id);
           serverText.current.set(id, p.content);
+          textAt.current.set(id, r.updatedAt);
+          autoMerges.current.delete(id);
           const was = before === undefined ? null : signals(before);
           const now = signals(p.content);
           signedOut.current = false;
@@ -840,22 +854,62 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
             // Changed on another device since this text was based on it. Keep the local text, stop
             // autosaving it, and let the user pick: overwrite with theirs, or load theirs.
             const theirs = (err.data as { note: ConflictNote }).note;
+            const name = notesRef.current[id]?.name ?? "this note";
+            /* conflict-diff: most 409s need no choice. The same text (this device's own write coming
+               back, e.g. the collab service persisting it), or changes on different lines, merge here. */
+            const mineNow = live.current.get(id) ?? pending.current.get(id)?.content ?? p.content;
+            const tries = (autoMerges.current.get(id) ?? 0) + 1;
+            const merged = tries > 3 ? null : theirs.content === mineNow ? mineNow : baseText !== undefined ? merge3(baseText, mineNow, theirs.content) : null;
+            if (merged !== null) {
+              autoMerges.current.set(id, tries);
+              baseAt.current.set(id, theirs.updatedAt);
+              serverText.current.set(id, theirs.content);
+              textAt.current.set(id, theirs.updatedAt);
+              lastFail.current.delete(id);
+              const foreign = baseText !== undefined && theirs.content !== baseText && theirs.content !== mineNow;
+              if (merged !== mineNow) {
+                live.current.set(id, merged);
+                setNotes((m) => (m[id] ? { ...m, [id]: { ...m[id], content: merged, updatedAt: theirs.updatedAt, rev: m[id].rev + 1 } } : m));
+              } else setNotes((m) => (m[id] ? { ...m, [id]: { ...m[id], updatedAt: theirs.updatedAt } } : m));
+              if (merged === theirs.content) {
+                const e = pending.current.get(id);
+                if (e?.timer) clearTimeout(e.timer);
+                pending.current.delete(id);
+                clearDraft(id);
+                if (settled()) setSave("saved");
+              } else {
+                const e = pending.current.get(id);
+                pending.current.set(id, { content: merged, timer: e?.timer });
+                writeDraft(id, merged);
+                if (!e?.timer) scheduleRef.current(id, 0);
+              }
+              if (foreign) {
+                notify(`Merged a change made elsewhere into “${name}”`);
+                bumpSignals(true, true);
+              }
+              return;
+            }
+            autoMerges.current.delete(id);
+            /* end conflict-diff */
             const e = pending.current.get(id);
             if (e?.timer) clearTimeout(e.timer);
             pending.current.delete(id);
             writeDraft(id, live.current.get(id) ?? p.content);
             conflicts.current.set(id, theirs);
             lastFail.current.delete(id);
+            // conflict-diff: one notice; Compare shows both versions and offers every way out.
+            setConflict({
+              id,
+              name,
+              theirs: { content: theirs.content, updatedAt: theirs.updatedAt },
+              mine: () => live.current.get(id) ?? readDraft(id)?.content ?? p.content,
+              resolve: (choice) => resolveRef.current(id, choice),
+            });
             if (!conflictToasts.current.has(id)) {
-              const name = notesRef.current[id]?.name ?? "this note";
               conflictToasts.current.set(id, [
-                notify(`“${name}” changed on another device, so your edits aren’t saved yet. Your text is kept here.`, {
+                notify(`“${name}” was changed elsewhere, so your edits aren’t saved yet. They stay on this device until you choose.`, {
                   tone: "error",
-                  action: { label: "Keep mine", run: () => resolveRef.current(id, "mine") },
-                }),
-                notify(`Or replace your text in “${name}” with the other device’s version.`, {
-                  tone: "error",
-                  action: { label: "Load theirs", run: () => resolveRef.current(id, "theirs") },
+                  action: { label: "Compare…", run: () => openConflict(id) },
                 }),
               ]);
             }
@@ -1018,9 +1072,23 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
           if (reason === "graceful") {
             // The service has every change and saves it within seconds. Take its copy as the base once it has.
             serverText.current.set(id, text);
-            const run = new Promise((r) => setTimeout(r, 2500))
-              .then(() => loadNote(id))
-              .finally(() => baseReady.current.delete(id));
+            // conflict-diff: the base is unknown until the server holds this text. A fixed wait used
+            // to give up while the service was still writing, so the next REST save carried a stale
+            // base and answered 409 with this device's own text. Poll until the write lands.
+            textAt.current.delete(id);
+            const run = (async () => {
+              for (let i = 0; i < GRACEFUL_POLLS; i++) {
+                await new Promise((r) => setTimeout(r, GRACEFUL_POLL_MS));
+                if (collabLive.current.has(id) || deleted.current.has(id)) return;
+                const fresh = await api.get(id).catch(() => null);
+                if (fresh && fresh.content === text) {
+                  baseAt.current.set(id, fresh.updatedAt);
+                  textAt.current.set(id, fresh.updatedAt);
+                  break;
+                }
+              }
+              await loadNote(id);
+            })().finally(() => baseReady.current.delete(id));
             baseReady.current.set(id, run);
             return;
           }
@@ -1046,6 +1114,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
               }
               baseAt.current.set(id, fresh.updatedAt);
               serverText.current.set(id, fresh.content);
+              textAt.current.set(id, fresh.updatedAt);
               if (merged !== now) {
                 // Edits from others that arrived only on the server: the editor shows them too.
                 live.current.set(id, merged);
@@ -1436,6 +1505,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
         if (merged === null) return;
         baseAt.current.set(id, fresh.updatedAt);
         serverText.current.set(id, fresh.content);
+        textAt.current.set(id, fresh.updatedAt);
         if (merged === mine) return;
         live.current.set(id, merged);
         pending.current.get(id)!.content = merged;
@@ -1547,6 +1617,9 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       force.current.delete(id);
       baseAt.current.delete(id);
       serverText.current.delete(id);
+      textAt.current.delete(id);
+      autoMerges.current.delete(id);
+      clearConflict(id);
       lastFail.current.delete(id);
       const t = stuckToasts.current.get(id);
       stuckToasts.current.delete(id);
@@ -1637,36 +1710,46 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
     [createAndOpen, dismissToast, forget, setSave],
   );
 
-  /** A save answered 409: overwrite the other version with this device's text, or take theirs. */
+  /**
+   * A save answered 409: overwrite the other version with this device's text, take theirs, or save
+   * a combination built in the compare dialog (based on theirs, so a newer change still answers 409).
+   */
   const resolveConflict = useCallback(
-    (id: string, keep: "mine" | "theirs") => {
+    (id: string, choice: ConflictChoice) => {
       const theirs = conflicts.current.get(id);
       if (!theirs) return;
       conflicts.current.delete(id);
+      clearConflict(id);
       conflictToasts.current.get(id)?.forEach(dismissToast);
       conflictToasts.current.delete(id);
-      if (keep === "mine") {
+      if (choice.keep === "mine") {
         force.current.add(id);
         pending.current.set(id, { content: liveContent(id) });
         void flushRef.current(id);
         return;
       }
+      const content = choice.keep === "theirs" ? theirs.content : choice.content;
       const p = pending.current.get(id);
       if (p?.timer) clearTimeout(p.timer);
       pending.current.delete(id);
       force.current.delete(id);
-      clearDraft(id);
-      live.current.set(id, theirs.content);
+      live.current.set(id, content);
       baseAt.current.set(id, theirs.updatedAt);
       const before = serverText.current.get(id);
       serverText.current.set(id, theirs.content);
-      // A new rev tells the editor to show the server text in place of what it holds.
-      setNotes((m) =>
-        m[id] ? { ...m, [id]: { ...m[id], content: theirs.content, updatedAt: theirs.updatedAt, rev: m[id].rev + 1 } } : m,
-      );
+      textAt.current.set(id, theirs.updatedAt);
+      // A new rev tells the editor to show this text in place of what it holds.
+      setNotes((m) => (m[id] ? { ...m, [id]: { ...m[id], content, updatedAt: theirs.updatedAt, rev: m[id].rev + 1 } } : m));
       const was = before === undefined ? null : signals(before);
-      const now = signals(theirs.content);
+      const now = signals(content);
       bumpSignals(was?.links !== now.links, was?.tags !== now.tags);
+      if (choice.keep === "combined" && content !== theirs.content) {
+        pending.current.set(id, { content });
+        writeDraft(id, content);
+        void flushRef.current(id);
+        return;
+      }
+      clearDraft(id);
       if (settled()) setSave("saved");
     },
     [dismissToast, liveContent, bumpSignals, setSave],
@@ -1959,6 +2042,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       }
       baseAt.current.delete(temp);
       serverText.current.delete(temp);
+      textAt.current.delete(temp);
       force.current.delete(temp);
       if (deleted.current.delete(temp)) deleted.current.add(real);
       if (focusRequest.current?.id === temp) focusRequest.current = { ...focusRequest.current, id: real };

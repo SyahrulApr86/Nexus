@@ -82,7 +82,7 @@ test("a remote change to a note with unsaved edits asks instead of overwriting t
   hold = false;
 
   // The local text is kept, and the conflict choice appears right away.
-  await expect(page.getByRole("button", { name: "Keep mine" })).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByRole("button", { name: "Compare…" }).first()).toBeVisible({ timeout: 8_000 });
   await expect(editor(page, "Shared draft")).toContainText("plus my local edit");
 });
 

@@ -54,6 +54,7 @@ import { splitFrontmatter } from "@/lib/markdown/parse";
 import { VaultSwitcher, VaultsHost, openCreateVault, openVaults } from "./vaults";
 import { ShareHost, openShare } from "./share-dialog";
 import { HistoryHost, openHistory } from "./history/history-dialog"; // graph-history
+import { ConflictHost } from "./conflict/conflict-dialog"; // conflict-diff
 import { QueryBridge } from "./query/bridge"; // query
 import { LiveSync } from "./live/live-sync"; // live-sync
 import { exportActiveVault } from "./vaults-export";
@@ -918,6 +919,7 @@ function Shell() {
       {/* end vaults-ui */}
       {/* graph-history */}
       <HistoryHost />
+      <ConflictHost />
       {/* end graph-history */}
       {/* query */}
       <QueryBridge />
