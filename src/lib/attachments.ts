@@ -2,11 +2,15 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { and, asc, count, eq, gt, inArray, like, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { attachment, folder } from "@/db/schema";
+import { attachment, folder, note } from "@/db/schema";
 import { attachmentPathProblem, normalizeAttachmentPath, numberedPath } from "@/lib/attachments/path";
-import { checkFile } from "@/lib/attachments/sniff";
+import { ALLOWED_EXTENSIONS as ALLOWED, FILE_TYPES, checkFile, sniffType } from "@/lib/attachments/sniff";
+import { fetchRemote, type FetchOptions } from "@/lib/attachments/remote";
 import { deleteBlob, writeBlob } from "@/lib/attachments/storage";
-import { importNotes, previewImport, type ImportPreview, type ImportResult } from "@/lib/notes";
+import { encodePath, rewriteAttachmentLinks, shortestTarget } from "@/lib/attachments/links";
+import { isCanvasPath, parseCanvas, serializeCanvas, isNoteFile } from "@/lib/canvas";
+import { createAttachmentLookup } from "@/lib/markdown/attachments";
+import { importNotes, previewImport, renameFolderTx, rewriteNoteTx, type ImportPreview, type ImportResult } from "@/lib/notes";
 import { MiB, HttpError } from "@/lib/session";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -217,6 +221,201 @@ export async function deleteAttachment(vaultId: string, rawPath: string) {
     .returning({ sha256: attachment.sha256 });
   if (!gone) throw new HttpError(404, "Attachment not found");
   await collectBlobs(vaultId, [gone.sha256]);
+}
+
+/** "Pasted image 20261207153012": the name of an imported image whose link names nothing usable. */
+function stampName(now = new Date()) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `Pasted image ${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+}
+
+/** A file name for bytes of `type` downloaded from `url`: the link's last segment, with the right extension. */
+export function importName(url: URL, type: keyof typeof FILE_TYPES): string {
+  const exts: readonly string[] = FILE_TYPES[type].exts;
+  let last = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+  try {
+    last = decodeURIComponent(last);
+  } catch {}
+  // Keep letters, digits, spaces and a few marks; anything that could mean a path or a link goes.
+  let stem = last
+    .replace(/[\\/:*?"<>|#^[\]\p{Cc}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const dot = stem.lastIndexOf(".");
+  if (dot > 0) stem = stem.slice(0, dot).trim();
+  stem = stem.replace(/^\.+/, "").slice(0, 80).trim();
+  if (!stem) stem = stampName();
+  return `${stem}.${exts[0]}`;
+}
+
+/**
+ * Downloads an image from `rawUrl` (src/lib/attachments/remote.ts: http(s) only, no private or
+ * internal address, redirects re-checked, size cap, deadline) and stores it like an upload into
+ * `folder`. Only images are imported (415 otherwise).
+ */
+export async function importAttachmentFromUrl(
+  vaultId: string,
+  input: { url: string; folder?: string },
+  opts: Omit<FetchOptions, "maxBytes"> = {},
+): Promise<AttachmentInfo> {
+  const file = await fetchRemote(input.url, { ...opts, maxBytes: ATTACHMENT_LIMITS.fileBytes }).catch((err: unknown) => {
+    const e = err as { status?: number; message?: string };
+    throw new HttpError(e.status && e.status >= 400 ? e.status : 502, e.message || "The download failed");
+  });
+  const type = sniffType(file.bytes);
+  if (!type || FILE_TYPES[type].kind !== "image") throw new HttpError(415, "That link is not an image Nexus can store (PNG, JPEG, GIF, WebP, AVIF or SVG)");
+  return uploadAttachment(vaultId, { name: importName(file.finalUrl, type), folder: input.folder ?? "", bytes: file.bytes });
+}
+
+/* ------------------------------------------------------------------ */
+/* Rename and move                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Notes scanned per link rewrite at most; a vault holds far fewer notes that name one file. */
+const MAX_REWRITE_SCAN = 20_000;
+
+/**
+ * Moves attachment rows (`moves`: old path → new path, both normalised and checked) and points every
+ * link to them at the new paths, all inside `tx` and under the vault's attachment lock. Links are
+ * matched the way the reading view resolves them (exact path, else the shortest path with that file
+ * name), using the vault's attachments from before the move. Returns how many notes changed.
+ */
+async function moveAttachmentsTx(tx: Tx, vaultId: string, moves: Map<string, string>): Promise<number> {
+  if (!moves.size) return 0;
+  const rows = await tx
+    .select({ id: attachment.id, path: attachment.path, mime: attachment.mime })
+    .from(attachment)
+    .where(eq(attachment.vaultId, vaultId));
+  const before = createAttachmentLookup(rows);
+  const remaining = new Set(rows.map((r) => r.path));
+  for (const from of moves.keys()) {
+    if (!remaining.has(from)) throw new HttpError(404, "Attachment not found");
+    remaining.delete(from);
+  }
+  for (const to of moves.values()) {
+    if (remaining.has(to)) throw new HttpError(409, `${to} already exists`);
+    remaining.add(to);
+  }
+  if (remaining.size !== rows.length) throw new HttpError(409, "Two files cannot move to the same path");
+  const after = createAttachmentLookup(rows.map((r) => ({ ...r, path: moves.get(r.path) ?? r.path })));
+
+  // Two passes so a swap (a → b, b → a) never trips the unique index halfway.
+  const byPath = new Map(rows.map((r) => [r.path, r.id]));
+  for (const [from] of moves) await tx.update(attachment).set({ path: `__nexus_moving__/${byPath.get(from)}` }).where(eq(attachment.id, byPath.get(from)!));
+  for (const [from, to] of moves) {
+    await ensureFolders(tx, vaultId, to);
+    await tx.update(attachment).set({ path: to }).where(eq(attachment.id, byPath.get(from)!));
+  }
+
+  const movedTarget = (target: string) => {
+    const hit = before(target);
+    return hit ? (moves.get(hit.path) ?? null) : null;
+  };
+  const targetFor = shortestTarget((t) => after(t)?.path ?? null);
+
+  // Only notes that mention a moved file name (raw or URL-encoded) can link to it.
+  const names = new Set<string>();
+  for (const from of moves.keys()) {
+    const base = from.slice(from.lastIndexOf("/") + 1);
+    names.add(`%${escapeLike(base)}%`);
+    names.add(`%${escapeLike(encodePath(base))}%`);
+  }
+  const candidates = await tx
+    .select({ id: note.id, path: note.path, content: note.content })
+    .from(note)
+    .where(and(eq(note.vaultId, vaultId), sql`${note.content} ilike any(${sql`array[${sql.join([...names].map((n) => sql`${n}`), sql`, `)}]::text[]`})`))
+    .limit(MAX_REWRITE_SCAN);
+
+  let changed = 0;
+  for (const n of candidates) {
+    const next = isCanvasPath(n.path)
+      ? rewriteCanvasAttachments(n.content, movedTarget, (text) => rewriteAttachmentLinks(text, movedTarget, targetFor))
+      : rewriteAttachmentLinks(n.content, movedTarget, targetFor);
+    if (next === null || next === n.content) continue;
+    await rewriteNoteTx(tx, vaultId, n.id, n.path, next);
+    changed++;
+  }
+  return changed;
+}
+
+/** A canvas: image cards hold a vault path; text cards are markdown. */
+function rewriteCanvasAttachments(
+  content: string,
+  moved: (target: string) => string | null,
+  rewriteText: (text: string) => string | null,
+): string | null {
+  const parsed = parseCanvas(content);
+  if (!parsed.ok) return null;
+  let changed = false;
+  const nodes = parsed.doc.nodes.map((n) => {
+    if (n.type === "file" && !isNoteFile(n.file)) {
+      const to = moved(n.file);
+      if (to !== null && to !== n.file) {
+        changed = true;
+        return { ...n, file: to };
+      }
+    }
+    if (n.type === "text") {
+      const next = rewriteText(n.text);
+      if (next !== null && next !== n.text) {
+        changed = true;
+        return { ...n, text: next };
+      }
+    }
+    return n;
+  });
+  return changed ? serializeCanvas({ ...parsed.doc, nodes }) : null;
+}
+
+/**
+ * Renames or moves one attachment to `rawTo` and updates every link to it. The extension stays: a
+ * new name without one gets the old extension, a different extension is refused (the bytes would no
+ * longer match it). 404 when the file is not there, 409 when the new path is taken.
+ */
+export async function renameAttachment(vaultId: string, rawFrom: string, rawTo: string) {
+  const from = normalizeAttachmentPath(rawFrom);
+  if (!from || attachmentPathProblem(from)) throw new HttpError(404, "Attachment not found");
+  const ext = from.slice(from.lastIndexOf("."));
+  let to = normalizeAttachmentPath(rawTo.trim());
+  if (!to) throw new HttpError(400, "Invalid path");
+  const base = to.slice(to.lastIndexOf("/") + 1);
+  const toExt = base.includes(".") ? base.slice(base.lastIndexOf(".")) : "";
+  if (toExt.toLowerCase() !== ext.toLowerCase()) {
+    if (toExt && ALLOWED.has(toExt.slice(1).toLowerCase())) throw new HttpError(400, `The extension must stay ${ext}`);
+    to = `${to}${ext}`;
+  } else if (toExt !== ext) to = `${to.slice(0, -ext.length)}${ext}`;
+  const problem = attachmentPathProblem(to);
+  if (problem) throw new HttpError(400, problem);
+  if (to === from) return { path: from, updatedLinks: 0 };
+  return db.transaction(async (tx) => {
+    await lockVault(tx, vaultId);
+    const updatedLinks = await moveAttachmentsTx(tx, vaultId, new Map([[from, to]]));
+    return { path: to, updatedLinks };
+  });
+}
+
+/**
+ * Renames a folder with everything in it: notes and subfolders (src/lib/notes.ts) and the
+ * attachments under it, whose links are updated, in one transaction.
+ */
+export async function renameFolderWithAttachments(vaultId: string, from: string, to: string) {
+  return db.transaction(async (tx) => {
+    await lockVault(tx, vaultId);
+    const res = await renameFolderTx(tx, vaultId, from, to);
+    const inside = await tx
+      .select({ path: attachment.path })
+      .from(attachment)
+      .where(and(eq(attachment.vaultId, vaultId), like(attachment.path, `${escapeLike(res.src)}/%`)));
+    const moves = new Map<string, string>();
+    for (const a of inside) {
+      const next = normalizeAttachmentPath(res.dst + a.path.slice(res.src.length));
+      const problem = attachmentPathProblem(next);
+      if (!next || problem) throw new HttpError(400, problem ?? "Invalid path");
+      moves.set(a.path, next);
+    }
+    const updatedLinks = await moveAttachmentsTx(tx, vaultId, moves);
+    return { moved: res.moved, attachments: moves.size, updatedLinks };
+  });
 }
 
 /* ------------------------------------------------------------------ */

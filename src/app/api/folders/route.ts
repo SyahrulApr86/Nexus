@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { NotePath, createFolder, deleteFolder, renameFolder } from "@/lib/notes";
+import { renameFolderWithAttachments } from "@/lib/attachments";
+import { NotePath, createFolder, deleteFolder } from "@/lib/notes";
 import { KiB, handle, readJson, requireVault } from "@/lib/session";
 
 const P = NotePath.pipe(z.string().min(1));
@@ -17,7 +18,8 @@ export async function PATCH(req: Request) {
   return handle(async () => {
     const { vaultId } = await requireVault();
     const { from, to } = z.object({ from: P, to: P }).parse(await readJson(req, BODY_LIMIT));
-    return renameFolder(vaultId, from, to);
+    // Attachments under the folder move with it, and links to them are updated.
+    return renameFolderWithAttachments(vaultId, from, to);
   });
 }
 

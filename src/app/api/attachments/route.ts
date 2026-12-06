@@ -1,6 +1,7 @@
-import { ATTACHMENT_LIMITS, deleteAttachment, listAttachments, uploadAttachment } from "@/lib/attachments";
+import { z } from "zod";
+import { ATTACHMENT_LIMITS, deleteAttachment, listAttachments, renameAttachment, uploadAttachment } from "@/lib/attachments";
 import { NotePath } from "@/lib/notes";
-import { HttpError, MiB, handle, rateLimit, readForm, requireVault } from "@/lib/session";
+import { HttpError, KiB, MiB, handle, rateLimit, readForm, readJson, requireVault } from "@/lib/session";
 
 /** One file plus the multipart framing and the folder field. */
 const BODY_LIMIT = ATTACHMENT_LIMITS.fileBytes + 1 * MiB;
@@ -63,5 +64,20 @@ export async function DELETE(req: Request) {
     NotePath.parse(path);
     await deleteAttachment(vaultId, path);
     return { ok: true };
+  });
+}
+
+/**
+ * PATCH { path, newPath }: rename or move an attachment. The extension stays (a new name without one
+ * gets it back; another extension is 400). Every link to the file in the vault's notes and canvases
+ * is updated in the same transaction. 404 when there is no such file, 409 when newPath is taken.
+ * Returns { path, updatedLinks }.
+ */
+export async function PATCH(req: Request) {
+  return handle(async () => {
+    const { user, vaultId } = await requireVault();
+    rateLimit(`attach:${user.id}`, 120, 60_000);
+    const body = z.object({ path: NotePath, newPath: NotePath }).parse(await readJson(req, 16 * KiB));
+    return renameAttachment(vaultId, body.path, body.newPath);
   });
 }
