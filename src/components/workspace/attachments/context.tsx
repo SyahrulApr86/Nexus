@@ -166,6 +166,13 @@ export function AttachmentsProvider({ children }: { children: ReactNode }) {
           (r) => new Map([[path, r.path]]),
         );
         setItems((list) => list.map((x) => (x.path === path ? { ...x, path: res.path } : x)));
+        // Open the destination folder so the file stays in sight.
+        const parts = res.path.split("/").slice(0, -1);
+        if (parts.length)
+          actions.setExpanded((s) => {
+            parts.forEach((_, i) => s.add(parts.slice(0, i + 1).join("/")));
+            return s;
+          });
         void refresh();
         actions.notify(
           res.updatedLinks
