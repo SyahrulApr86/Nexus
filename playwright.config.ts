@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
-import { BASE_URL, E2E_DATABASE_URL, E2E_DATA_DIR, E2E_PORT, assertE2eDatabase } from "./tests/e2e/support/env";
+import { BASE_URL, E2E_DATABASE_URL, E2E_DATA_DIR, E2E_PORT, FAKE_AI_PORT, FAKE_AI_URL, assertE2eDatabase } from "./tests/e2e/support/env";
 
 /*
  * End-to-end suite (tests/e2e). Runs the production build (`next build` + `next start`) on its own
@@ -53,25 +53,38 @@ export default defineConfig({
     { name: "phone-light", grep: smoke, use: { ...phone, colorScheme: "light" } },
     { name: "phone-dark", grep: smoke, use: { ...phone, colorScheme: "dark" } },
   ],
-  webServer: {
-    // The database is created and migrated before the app starts; E2E_SKIP_BUILD=1 reuses .next.
-    command: `node tests/e2e/support/prepare-db.mjs && ${process.env.E2E_SKIP_BUILD ? "" : "pnpm build && "}pnpm start --port ${E2E_PORT}`,
-    url: `${BASE_URL}/login`,
-    reuseExistingServer: !CI,
-    timeout: 240_000,
-    stdout: "ignore",
-    stderr: "pipe",
-    env: {
-      NODE_ENV: "production",
-      NEXT_TELEMETRY_DISABLED: "1",
-      DATABASE_URL: E2E_DATABASE_URL,
-      E2E_DATABASE_URL,
-      BETTER_AUTH_SECRET: process.env.E2E_AUTH_SECRET,
-      BETTER_AUTH_URL: BASE_URL,
-      NEXT_PUBLIC_APP_URL: BASE_URL,
-      // Every test signs up its own throwaway user.
-      NEXUS_ALLOW_SIGNUP: "true",
-      NEXUS_DATA_DIR: E2E_DATA_DIR,
+  webServer: [
+    {
+      // A scripted AI provider on 127.0.0.1 for the assistant spec; the app allows it with NEXUS_AI_ALLOW_LOCAL.
+      command: `node tests/fake-provider/server.mjs ${FAKE_AI_PORT}`,
+      url: `${FAKE_AI_URL}/__requests`,
+      reuseExistingServer: !CI,
+      timeout: 20_000,
+      stdout: "ignore",
+      stderr: "pipe",
     },
-  },
+    {
+      // The database is created and migrated before the app starts; E2E_SKIP_BUILD=1 reuses .next.
+      command: `node tests/e2e/support/prepare-db.mjs && ${process.env.E2E_SKIP_BUILD ? "" : "pnpm build && "}pnpm start --port ${E2E_PORT}`,
+      url: `${BASE_URL}/login`,
+      reuseExistingServer: !CI,
+      timeout: 240_000,
+      stdout: "ignore",
+      stderr: "pipe",
+      env: {
+        NODE_ENV: "production",
+        NEXT_TELEMETRY_DISABLED: "1",
+        DATABASE_URL: E2E_DATABASE_URL,
+        E2E_DATABASE_URL,
+        BETTER_AUTH_SECRET: process.env.E2E_AUTH_SECRET,
+        BETTER_AUTH_URL: BASE_URL,
+        NEXT_PUBLIC_APP_URL: BASE_URL,
+        // Every test signs up its own throwaway user.
+        NEXUS_ALLOW_SIGNUP: "true",
+        NEXUS_DATA_DIR: E2E_DATA_DIR,
+        // The assistant spec talks to the fake provider on 127.0.0.1 (refused without this).
+        NEXUS_AI_ALLOW_LOCAL: "1",
+      },
+    },
+  ],
 });

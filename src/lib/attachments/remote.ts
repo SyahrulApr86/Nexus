@@ -54,10 +54,32 @@ export class RemoteError extends Error {
 
 export type Resolver = (host: string) => Promise<{ address: string; family: number }[]>;
 
-const systemResolver: Resolver = (host) =>
+export const systemResolver: Resolver = (host) =>
   new Promise((resolve, reject) =>
     dnsLookup(host, { all: true, verbatim: true }, (err, addrs) => (err ? reject(err) : resolve(addrs))),
   );
+
+/** The refusal for an address in the blocked ranges. */
+export const refusedAddress = () => new RemoteError("Nexus does not download from that address", 403);
+
+/**
+ * The `lookup` a socket uses so that it connects only to a checked address: resolve `host`, refuse
+ * if ANY answer is blocked, then hand the checked answers to the socket. Because this runs as the
+ * request's own lookup, a DNS answer cannot change between the check and the connect. Shared with
+ * the assistant's provider requests (src/lib/ai/safe-fetch.ts).
+ */
+export function checkedLookup(host: string, resolve: Resolver, isBlocked: (address: string) => boolean): LookupFunction {
+  return (_name, options, cb) => {
+    resolve(host)
+      .then((addrs) => {
+        if (!addrs.length) return cb(Object.assign(new Error("ENOTFOUND"), { code: "ENOTFOUND" }), "", 4);
+        if (addrs.some((a) => isBlocked(a.address))) return cb(refusedAddress(), "", 4);
+        if ((options as { all?: boolean }).all) return (cb as unknown as (e: null, a: typeof addrs) => void)(null, addrs);
+        cb(null, addrs[0].address, addrs[0].family);
+      })
+      .catch((err: Error) => cb(err, "", 4));
+  };
+}
 
 export type FetchOptions = {
   maxBytes: number;
@@ -125,19 +147,8 @@ function request(url: URL, resolve: Resolver, isBlocked: (a: string) => boolean,
       clearTimeout(timer);
       fn();
     };
-    const refuse = () => new RemoteError("Nexus does not download from that address", 403);
-
-    // The lookup the socket uses: resolve, check every address, connect only to a checked one.
-    const lookup: LookupFunction = (_name, options, cb) => {
-      resolve(host)
-        .then((addrs) => {
-          if (!addrs.length) return cb(Object.assign(new Error("ENOTFOUND"), { code: "ENOTFOUND" }), "", 4);
-          if (addrs.some((a) => isBlocked(a.address))) return cb(refuse(), "", 4);
-          if ((options as { all?: boolean }).all) return (cb as unknown as (e: null, a: typeof addrs) => void)(null, addrs);
-          cb(null, addrs[0].address, addrs[0].family);
-        })
-        .catch((err: Error) => cb(err, "", 4));
-    };
+    const refuse = refusedAddress;
+    const lookup = checkedLookup(host, resolve, isBlocked);
 
     if (isIP(host) && isBlocked(host)) return fail(refuse());
 

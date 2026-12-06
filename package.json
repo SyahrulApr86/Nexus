@@ -21,6 +21,7 @@
     "audit": "pnpm audit --prod --audit-level high"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
@@ -41,6 +42,7 @@
     "lucide-react": "^1.72.0",
     "mermaid": "12.3.0",
     "next": "16.4.6",
+    "openai": "7.71.0",
     "postgres": "4.1.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",

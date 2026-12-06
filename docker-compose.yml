@@ -67,6 +67,8 @@ services:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL to the public https:// origin in .env}
       NEXUS_ALLOW_SIGNUP: ${NEXUS_ALLOW_SIGNUP:-false}
       NEXUS_TRUSTED_PROXIES: ${NEXUS_TRUSTED_PROXIES:-}
+      # Seals users' assistant API keys; empty: derived from BETTER_AUTH_SECRET (src/lib/ai/crypto.ts).
+      NEXUS_ENCRYPTION_KEY: ${NEXUS_ENCRYPTION_KEY:-}
       # Attachment files (src/lib/attachments/storage.ts). Back it up with the database (README).
       NEXUS_DATA_DIR: /data
       NODE_OPTIONS: --max-old-space-size=${APP_MAX_OLD_SPACE_MB:-1024}

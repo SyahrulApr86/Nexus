@@ -427,3 +427,142 @@ export const apiToken = pgTable(
     ),
   ],
 );
+
+/* ------------------------------------------------------------------ */
+/* In-app assistant (feat/ai-chat). Self-contained: only this block.   */
+/* ------------------------------------------------------------------ */
+
+export const aiProviders = ["anthropic", "openai"] as const;
+export type AiProvider = (typeof aiProviders)[number];
+
+/**
+ * One user's assistant settings, bring-your-own-key: there is no server-wide key. `keyCipher` is
+ * the provider API key sealed with AES-256-GCM (src/lib/ai/crypto.ts), bound to the user id; the key
+ * itself never leaves the server, only `keyLast4` is shown. Changing the base URL's host clears the
+ * key, so a stored key is never sent to a host it was not entered for.
+ */
+export const aiSetting = pgTable(
+  "ai_setting",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    provider: text("provider", { enum: aiProviders }).notNull(),
+    baseUrl: text("base_url").notNull(),
+    model: text("model").notNull().default(""),
+    keyCipher: text("key_cipher"),
+    keyLast4: text("key_last4"),
+    zdr: boolean("zdr").notNull().default(false),
+    dailyRequests: integer("daily_requests").notNull().default(200),
+    dailyTokens: integer("daily_tokens").notNull().default(2_000_000),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (t) => [
+    check("ai_setting_provider_check", sql`${t.provider} in ('anthropic', 'openai')`),
+    check("ai_setting_caps_check", sql`${t.dailyRequests} between 1 and 10000 and ${t.dailyTokens} between 1000 and 100000000`),
+  ],
+);
+
+/** Requests and tokens one user spent on one UTC day, for the daily caps. */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    day: text("day").notNull(), // YYYY-MM-DD, UTC
+    requests: integer("requests").notNull().default(0),
+    tokens: integer("tokens").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
+
+/** A chat with the assistant, owned by one user and about one of their vaults. */
+export const aiConversation = pgTable(
+  "ai_conversation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    vaultId: uuid("vault_id")
+      .notNull()
+      .references(() => vault.id, { onDelete: "cascade" }),
+    title: text("title").notNull().default("New chat"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("ai_conversation_owner_idx").on(t.userId, t.vaultId, t.updatedAt.desc()),
+    // ON DELETE CASCADE from vault needs this to avoid a full scan.
+    index("ai_conversation_vault_idx").on(t.vaultId),
+  ],
+);
+
+export const aiRoles = ["user", "assistant"] as const;
+
+/** One message of a conversation: the user's text, or the assistant's final text for a turn. */
+export const aiMessage = pgTable(
+  "ai_message",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => aiConversation.id, { onDelete: "cascade" }),
+    role: text("role", { enum: aiRoles }).notNull(),
+    content: text("content").notNull(),
+    /** Tools the assistant used during the turn, for display ({ name, label }[]). */
+    tools: jsonb("tools").$type<{ name: string; label: string }[]>(),
+    error: text("error"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("ai_message_conversation_idx").on(t.conversationId, t.createdAt),
+    check("ai_message_role_check", sql`${t.role} in ('user', 'assistant')`),
+  ],
+);
+
+export const aiProposalStatuses = ["pending", "applied", "discarded", "conflict"] as const;
+export type AiProposalStatus = (typeof aiProposalStatuses)[number];
+
+/**
+ * A change the assistant proposed (create, replace, append or move a note). Nothing is written
+ * until the user applies it; applying writes exactly `after` (or the move), and only if the note
+ * still has `baseUpdatedAt`, so the change the user reviewed is the change that lands.
+ */
+export const aiProposal = pgTable(
+  "ai_proposal",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => aiConversation.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id").references(() => aiMessage.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    vaultId: uuid("vault_id")
+      .notNull()
+      .references(() => vault.id, { onDelete: "cascade" }),
+    tool: text("tool").notNull(),
+    noteId: uuid("note_id"),
+    path: text("path").notNull(),
+    newPath: text("new_path"),
+    before: text("before").notNull().default(""),
+    after: text("after").notNull().default(""),
+    baseUpdatedAt: timestamp("base_updated_at"),
+    status: text("status", { enum: aiProposalStatuses }).notNull().default("pending"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("ai_proposal_conversation_idx").on(t.conversationId),
+    index("ai_proposal_message_idx").on(t.messageId),
+    index("ai_proposal_vault_idx").on(t.vaultId),
+    index("ai_proposal_user_idx").on(t.userId),
+    check("ai_proposal_status_check", sql`${t.status} in ('pending', 'applied', 'discarded', 'conflict')`),
+  ],
+);
