@@ -5,7 +5,7 @@ import { canWrite, type TokenPrincipal } from "@/lib/api-tokens";
 import { createNote, renameNote, updateContent, LIMITS } from "@/lib/notes";
 import { basename, normalizePath } from "@/lib/markdown/parse";
 import { isCanvasPath } from "@/lib/canvas";
-import { search } from "@/lib/search";
+import { MARK_START, MARK_STOP, search, type SearchHit } from "@/lib/search";
 import { HttpError, logError } from "@/lib/session";
 import { applyTemplate, renderTemplate } from "@/lib/templates";
 /* query-block */
@@ -106,6 +106,12 @@ function assertMarkdown(path: string) {
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
+/** Snippet marks as << >>. Any << or >> already in the snippet text stays as it is. */
+function toAngleMarks(h: SearchHit): SearchHit {
+  const conv = (t: string) => t.split(MARK_START).join("<<").split(MARK_STOP).join(">>");
+  return { ...h, snippet: conv(h.snippet), snippets: h.snippets.map(conv) };
+}
+
 export function buildServer(principal: TokenPrincipal): McpServer {
   const { vaultId } = principal;
   const writable = canWrite(principal.scope);
@@ -126,7 +132,9 @@ export function buildServer(principal: TokenPrincipal): McpServer {
       guard(async () => {
         const pageSize = limit ?? MCP_LIMITS.searchResults;
         const r = await search(vaultId, query, { sort, offset, limit: pageSize });
-        const lines = r.hits.map(
+        // The app marks matches with control characters; agents get readable << >>.
+        const hits = r.hits.map(toAngleMarks);
+        const lines = hits.map(
           (h) =>
             `- ${h.path} (id ${h.id})${h.snippets.map((s) => `\n  ${s.replace(/\s+/g, " ")}`).join("")}`,
         );
@@ -137,7 +145,7 @@ export function buildServer(principal: TokenPrincipal): McpServer {
         ];
         const text = [...head, ...(lines.length ? lines : ["No notes match."]), ...tail].join("\n");
         return ok(text, {
-          results: r.hits,
+          results: hits,
           hasMore: r.hasMore,
           nextOffset: r.hasMore ? (offset ?? 0) + r.hits.length : null,
           suggestion: r.suggestion,

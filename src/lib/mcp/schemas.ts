@@ -29,7 +29,7 @@ export const SearchNotesInput = z
       .string()
       .max(MAX_QUERY_LENGTH)
       .describe(
-        'Search query. Words must all appear; they match as prefixes, accent-insensitively, by English/Indonesian stem and (3+ letters) inside words. Operators: "exact phrase", -exclude, a OR b, ( ) grouping, tag:#name (or #name), path:Folder/Sub, file:name, content:word (body only), line:(words on one line), section:(words in one heading section), task:text / task-todo:text / task-done:text, [property] / [property:value], match-case:Word, /regex/.',
+        'Search query. Words must all appear; they match as prefixes, accent-insensitively, by English/Indonesian stem and (3+ letters) inside words. Operators: "exact phrase", -exclude, a OR b, ( ) grouping, tag:#name (or #name), path:text (path contains), path:"Folder/" (ending in / = inside that folder), file:name, content:word (body only), line:(words on one line), section:(words in one heading section), task:text / task-todo:text / task-done:text, [property] / [property:value], match-case:Word, /regex/.',
       ),
     sort: z
       .enum(SEARCH_SORTS as unknown as [SearchSort, ...SearchSort[]])

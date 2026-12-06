@@ -185,6 +185,9 @@ describeDb("MCP endpoint", () => {
     // Snippets, paging, sort and the typo fallback.
     const hit = (s.data.results as { path: string; snippets: string[]; matchCount: number }[]).find((h) => h.path === "Projects/Roadmap")!;
     expect(hit.snippets[0]).toContain("<<Roadmap>>");
+    // The app's control-character marks are converted, in the text too.
+    expect(hit.snippets[0]).not.toMatch(/[\u0002\u0003]/);
+    expect(s.text).toContain("<<Roadmap>>");
     expect(hit.matchCount).toBeGreaterThan(0);
     expect(s.data).toMatchObject({ hasMore: false, nextOffset: null, suggestion: null, fuzzy: false, terms: ["roadmap"] });
     const p1 = await tool(c, "search_notes", { query: "roadmap", sort: "name", limit: 1 });
