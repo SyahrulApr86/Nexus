@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { DEFAULT_BASE_URL, PRESETS, isCommandCode } from "@/lib/ai/url";
 import { Bar, nf } from "@/components/workspace/ui";
-import { AiError, aiApi, type AiProvider, type AiSettings } from "./ai-api";
+import { AiError, aiApi, announceSettings, type AiProvider, type AiSettings } from "./ai-api";
 import "./ai.css";
 
 /*
@@ -120,6 +120,7 @@ export function AiSettingsSection() {
         dailyTokens: draft.dailyTokens,
       });
       setSaved(r.settings);
+      announceSettings();
       setDraft((d) => ({ ...d, apiKey: "", baseUrl: r.settings.baseUrl }));
       setStatus(r.settings.hasKey ? "Saved." : "Saved. Add your API key to start chatting.");
     } catch (e) {
@@ -132,6 +133,7 @@ export function AiSettingsSection() {
   const forgetKey = async () => {
     try {
       await aiApi.forgetKey();
+      announceSettings();
       setSaved((s) => (s ? { ...s, hasKey: false, keyLast4: null, keyUnreadable: false } : s));
       setStatus("Key removed.");
     } catch (e) {

@@ -132,12 +132,11 @@ export async function listModels(cfg: Pick<ProviderConfig, "provider" | "baseUrl
   }
   try {
     if (!res.ok) {
-      const body = await res.text().catch(() => "");
+      const body = await readCapped(res, 64_000).catch(() => "");
       const fake = new Anthropic.APIError(res.status, safeJson(body.slice(0, 4000)) as object | undefined, undefined, res.headers);
       throw describeProviderError(fake, cfg.apiKey);
     }
-    const text = await res.text();
-    if (text.length > 4_000_000) throw new ProviderError("The provider’s model list is too large.", 502, "provider_error");
+    const text = await readCapped(res, 4_000_000);
     const data = safeJson(text) as { data?: unknown } | undefined;
     const list = Array.isArray(data?.data) ? (data.data as Record<string, unknown>[]) : [];
     const want = cfg.provider === "anthropic" ? "/messages" : "/chat/completions";
@@ -152,6 +151,25 @@ export async function listModels(cfg: Pick<ProviderConfig, "provider" | "baseUrl
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The body as text, refusing past `max` bytes without reading the rest. */
+async function readCapped(res: Response, max: number): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      throw new ProviderError("The provider’s answer is too large.", 502, "provider_error");
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts).toString("utf8");
 }
 
 function safeJson(text: string): unknown {

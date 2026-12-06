@@ -141,8 +141,11 @@ async function owned(userId: string, vaultId: string, id: string): Promise<Row> 
   return row;
 }
 
-async function setStatus(id: string, status: AiProposalStatus) {
-  await db.update(aiProposal).set({ status }).where(eq(aiProposal.id, id));
+async function setStatus(id: string, status: AiProposalStatus, noteId?: string) {
+  await db
+    .update(aiProposal)
+    .set(noteId ? { status, noteId } : { status })
+    .where(eq(aiProposal.id, id));
 }
 
 export type ApplyResult = { proposal: ProposalView; note: { id: string; path: string } | null };
@@ -180,8 +183,8 @@ export async function applyProposal(userId: string, vaultId: string, id: string)
     }
     throw err;
   }
-  await setStatus(id, "applied");
-  return { proposal: viewOf({ ...row, status: "applied" }), note };
+  await setStatus(id, "applied", note?.id);
+  return { proposal: viewOf({ ...row, status: "applied", noteId: note?.id ?? row.noteId }), note };
 }
 
 export async function discardProposal(userId: string, vaultId: string, id: string): Promise<ProposalView> {

@@ -1,3 +1,5 @@
+import AxeBuilder from "@axe-core/playwright";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect, openVault, isPhone } from "./support/fixtures";
 import { FAKE_AI_URL } from "./support/env";
 import { openNote, openSettings, runCommand } from "./support/workspace";
@@ -9,8 +11,8 @@ import { openNote, openSettings, runCommand } from "./support/workspace";
 
 const KEY = "test-key-12345678";
 
-async function connect(page: import("@playwright/test").Page) {
-  const dialog = await openSettings(page);
+async function connect(page: Page, opened?: Locator) {
+  const dialog = opened ?? (await openSettings(page));
   await dialog.getByRole("tab", { name: "AI chat" }).click();
   await dialog.getByLabel("Base URL", { exact: true }).fill(FAKE_AI_URL);
   await dialog.getByLabel("API key", { exact: true }).fill(KEY);
@@ -26,18 +28,22 @@ async function connect(page: import("@playwright/test").Page) {
   await expect(dialog).toBeHidden();
 }
 
-async function openAssistant(page: import("@playwright/test").Page) {
+async function openAssistant(page: Page) {
   await runCommand(page, "Ask the assistant");
   return page.locator("#right-panel");
 }
 
-test("without a key the panel points to Settings → AI", async ({ page, account }) => {
+test("without a key the panel points to Settings → AI, and is ready once a key is saved", async ({ page, account }) => {
   void account;
   await openVault(page);
   const panel = await openAssistant(page);
   await expect(panel.getByRole("heading", { name: "Bring your own key" })).toBeVisible();
   await panel.getByRole("button", { name: "Open Settings → AI" }).click();
-  await expect(page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "AI chat" })).toHaveAttribute("aria-selected", "true");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByRole("tab", { name: "AI chat" })).toHaveAttribute("aria-selected", "true");
+  await connect(page, dialog);
+  // No reload: saving tells the open panel.
+  await expect(panel.getByLabel("Message the assistant")).toBeVisible();
 });
 
 test("chat streams a reply, and a proposed edit is applied only after review", async ({ page, api }) => {
@@ -66,6 +72,12 @@ test("chat streams a reply, and a proposed edit is applied only after review", a
   await expect(card.getByTestId("proposal-status")).toHaveText("Applied");
   await expect.poll(async () => (await api.noteByPath("Plan"))?.content).toBe("line one\nAdded by the assistant.");
   await expect(page.locator(".cm-content")).toContainText("Added by the assistant.");
+
+  const { violations } = await new AxeBuilder({ page })
+    .include("#right-panel")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes[0]?.target}`)).toEqual([]);
 });
 
 test("a proposed note can be discarded @smoke", async ({ page, api }) => {

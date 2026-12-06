@@ -80,6 +80,10 @@ function errorOf(status: number, data: { error?: string; message?: string; issue
   return new AiError(message ?? (status === 429 ? "Too many requests. Wait a moment." : "That didn’t work. Try again."), status, code);
 }
 
+/** Fired after the AI settings change, so an open assistant panel rechecks whether it can chat. */
+export const AI_SETTINGS_EVENT = "nexus:ai-settings";
+export const announceSettings = () => window.dispatchEvent(new Event(AI_SETTINGS_EVENT));
+
 export const aiApi = {
   settings: () => call<{ settings: AiSettings | null; usage: { requests: number; tokens: number } }>("/api/ai/settings"),
   save: (body: AiSettingsInput) => call<{ settings: AiSettings }>("/api/ai/settings", { method: "PUT", body: JSON.stringify(body) }),

@@ -291,6 +291,39 @@ describeDb("assistant (bring your own key)", () => {
       expect(evs.find((e) => e.event === "notice")?.data.message).toMatch(/many tools/);
     });
 
+    it("cuts off a reply past the length cap", async () => {
+      as(A, vaultA);
+      await settingsRoute.PUT(json("PUT", settings({ provider: "openai", baseUrl: `http://127.0.0.1:${fake.port}/v1` })));
+      const evs = await events(await chatRoute.POST(json("POST", { message: "HUGE" })));
+      expect(evs.find((e) => e.event === "error")?.data).toMatchObject({ code: "too_long" });
+      expect(textOf(evs).length).toBeLessThanOrEqual(200_000);
+    });
+
+    it("stops when the client goes away and keeps the partial reply", async () => {
+      as(A, vaultA);
+      await settingsRoute.PUT(json("PUT", settings()));
+      const ctl = new AbortController();
+      const request = new Request("http://app.test/api", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message: "SLOW" }),
+        signal: ctl.signal,
+      });
+      const res = await chatRoute.POST(request);
+      const reader = res.body!.getReader();
+      let seen = "";
+      while (!seen.includes("event: text")) seen += new TextDecoder().decode((await reader.read()).value);
+      const cid = /"conversationId":"([^"]+)"/.exec(seen)![1];
+      ctl.abort();
+      await reader.cancel().catch(() => {});
+      await expect
+        .poll(async () => {
+          const got = await body(await convoRoute.GET(new Request("http://app.test"), params(cid)));
+          return got.data.messages.at(-1);
+        })
+        .toMatchObject({ role: "assistant", error: "Stopped." });
+    });
+
     it("hands the open note to the model as marked context", async () => {
       as(A, vaultA);
       await settingsRoute.PUT(json("PUT", settings()));

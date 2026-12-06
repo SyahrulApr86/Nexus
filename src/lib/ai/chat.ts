@@ -125,6 +125,10 @@ export async function chatTurn(scope: Scope, input: z.infer<typeof ChatInput>, r
           },
           on: {
             text: (delta) => {
+              if (text.length + delta.length > AI_LIMITS.replyChars) {
+                if (!ctl.signal.aborted) ctl.abort(new DOMException("Too long", "LengthError"));
+                return;
+              }
               text += delta;
               send("text", { delta });
             },
@@ -133,16 +137,25 @@ export async function chatTurn(scope: Scope, input: z.infer<typeof ChatInput>, r
           signal: ctl.signal,
         });
         tokens = r.tokens;
+        // Some SDK streams end quietly on abort instead of throwing: report the reason all the same.
+        if (ctl.signal.aborted) throw ctl.signal.reason;
       } catch (err) {
-        const e = describeProviderError(err, cfg.apiKey);
-        if (e.code === "aborted" && ctl.signal.reason instanceof DOMException && ctl.signal.reason.name === "TimeoutError") {
+        const reason = ctl.signal.aborted && ctl.signal.reason instanceof DOMException ? ctl.signal.reason.name : "";
+        if (reason === "TimeoutError") {
           error = "The reply took too long and was stopped.";
           code = "timeout";
+        } else if (reason === "LengthError") {
+          error = "The reply was too long and was cut off.";
+          code = "too_long";
+        } else if (ctl.signal.aborted) {
+          error = "Stopped.";
+          code = "aborted";
         } else {
+          const e = describeProviderError(err, cfg.apiKey);
           error = e.message;
           code = e.code;
+          if (e.code === "provider_error" || e.code === "unreachable") logError("ai-chat", err);
         }
-        if (e.code === "provider_error" || e.code === "unreachable") logError("ai-chat", err);
       } finally {
         clearTimeout(timer);
         requestSignal.removeEventListener("abort", onClientGone);

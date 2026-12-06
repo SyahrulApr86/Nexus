@@ -34,6 +34,8 @@ export const AI_LIMITS = {
   /** A tool result handed back to the model. */
   toolResultChars: 24_000,
   maxOutputTokens: 8_192,
+  /** Reply text kept per turn; a provider streaming more is cut off. */
+  replyChars: 200_000,
   requestTimeoutMs: 90_000,
   turnTimeoutMs: 180_000,
   chatsPerMinute: 20,

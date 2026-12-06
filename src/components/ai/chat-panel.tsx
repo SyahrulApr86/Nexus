@@ -4,7 +4,7 @@ import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useSt
 import { FileText, Plus, Send, Square, Trash2, X } from "lucide-react";
 import { renderMarkdown } from "@/lib/markdown/render";
 import { shallowEqual, useWorkspaceActions, useWorkspaceSelector } from "@/components/workspace/store";
-import { AiError, aiApi, streamChat, type ChatMessage, type ConversationSummary, type Proposal } from "./ai-api";
+import { AI_SETTINGS_EVENT, AiError, aiApi, streamChat, type ChatMessage, type ConversationSummary, type Proposal } from "./ai-api";
 import { ProposalCard } from "./proposal-card";
 import "./ai.css";
 
@@ -96,9 +96,12 @@ export function AssistantPanel() {
     const again = () => {
       if (document.visibilityState === "visible") void loadSettings();
     };
+    const changed = () => void loadSettings();
     window.addEventListener("focus", again);
+    window.addEventListener(AI_SETTINGS_EVENT, changed);
     document.addEventListener("visibilitychange", again);
     return () => {
+      window.removeEventListener(AI_SETTINGS_EVENT, changed);
       window.removeEventListener("focus", again);
       document.removeEventListener("visibilitychange", again);
     };

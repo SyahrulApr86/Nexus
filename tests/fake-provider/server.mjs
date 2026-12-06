@@ -7,6 +7,7 @@
 //   SEARCH <q>     asks for search_notes, then quotes the tool result
 //   LOOP           asks for a tool on every turn (the tool-call limit)
 //   SLOW           streams slowly (the Stop button)
+//   HUGE           streams 250,000 characters (the reply length cap)
 //   anything else  a plain streamed answer
 // After a tool result it answers with "Tool said: <first line of the result>".
 // Only the key "test-key-12345678" is accepted. GET /__requests returns what it received.
@@ -55,12 +56,14 @@ function plan(body, format) {
   if (append) return { tool: { name: "append_to_note", input: { path: append[1], content: "Added by the assistant." } } };
   const search = said.match(/SEARCH (\S+)/);
   if (search) return { tool: { name: "search_notes", input: { query: search[1] } } };
+  if (said.includes("HUGE")) return { text: "x".repeat(250_000), big: true };
   if (said.includes("SLOW")) return { text: "This is a slow answer that streams one word at a time so it can be stopped midway.", slow: true };
   const ctx = text.includes("<context_note") ? " I can see your open note." : "";
   return { text: `Hello! You said: ${said.slice(0, 80)}.${ctx}` };
 }
 
 function chunks(s, n = 8) {
+  if (s.length > 10_000) n = 10_000;
   const out = [];
   for (let i = 0; i < s.length; i += n) out.push(s.slice(i, i + n));
   return out;
