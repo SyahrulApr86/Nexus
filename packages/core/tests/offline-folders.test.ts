@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Tree } from "@/components/workspace/api";
-import { planFolderDelete, planFolderRename } from "@/components/workspace/offline/folders";
-import { enqueue, overlayTree, pathOf, queuedPath, type NewOp, type OutboxOp, type SaveOp } from "@/components/workspace/offline/outbox";
-import { replay } from "@/components/workspace/offline/replay";
+import type { NoteTree as Tree } from "../src/api-types";
+import { planFolderDelete, planFolderRename } from "../src/offline/folders";
+import { enqueue, overlayTree, pathOf, queuedPath, type NewOp, type OutboxOp, type SaveOp } from "../src/offline/outbox";
+import { replay } from "../src/offline/replay";
 
 const run = (ops: NewOp[], inFlight?: number) => ops.reduce<OutboxOp[]>((q, op, i) => enqueue(q, op, 1000 + i, inFlight), []);
 const T0 = "2026-11-01T10:00:00.000Z";
@@ -158,7 +158,7 @@ describe("replay order", () => {
       { kind: "mvdir", from: "Projects", to: "Work" },
       { kind: "rmdir", path: "Old", notes: [] },
     ]);
-    const { ApiError } = await import("@/components/workspace/api");
+    const { ApiError } = await import("./api-error");
     let first = true;
     const r = await replay({
       create: async (path) => ({ id: "x", path, name: path }),

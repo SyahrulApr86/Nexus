@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ApiError } from "@/components/workspace/api";
-import { enqueue, remapId, type NewOp, type OutboxOp, type SaveOp } from "@/components/workspace/offline/outbox";
-import { fallbackPath, replay, type SaveOutcome } from "@/components/workspace/offline/replay";
+import { ApiError } from "./api-error";
+import { enqueue, remapId, type NewOp, type OutboxOp, type SaveOp } from "../src/offline/outbox";
+import { fallbackPath, replay, type SaveOutcome } from "../src/offline/replay";
 
 /** A queue and a fake server that records what reached it, in order. */
 function setup(ops: NewOp[], server: { fail?: (call: string) => unknown; save?: (op: SaveOp) => SaveOutcome } = {}) {
