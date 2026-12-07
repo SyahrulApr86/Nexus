@@ -30,6 +30,8 @@ const REASON: Record<RevisionReason, string> = {
   import: "Before import",
 };
 
+const lines = (n: number) => `${n} ${n === 1 ? "line" : "lines"}`;
+
 const errorText = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : "That didn’t work. Try again.");
 
 /**
@@ -164,7 +166,7 @@ function RevisionDiff({ noteId, noteName, revision, onBack }: { noteId: string; 
       </Text>
       {totals ? (
         <Text variant="meta" tone="fog" style={styles.tabular}>
-          {totals.changes === 0 ? "Same as the note now" : `${totals.changes} ${totals.changes === 1 ? "change" : "changes"}: ${totals.removed} lines only in this version, ${totals.added} only in the note now`}
+          {totals.changes === 0 ? "Same as the note now" : `${totals.changes} ${totals.changes === 1 ? "change" : "changes"}: ${lines(totals.removed)} only in this version, ${lines(totals.added)} only in the note now`}
         </Text>
       ) : null}
       <View style={styles.keys}>

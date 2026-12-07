@@ -53,13 +53,43 @@ describe("feature API modules", () => {
     expect(calls[1].url).toBe("https://nexus.example.com/api/bookmarks?noteId=n1");
   });
 
-  it("uploads a file as multipart with the folder, without a JSON content type", async () => {
-    const { api, calls } = setup([json({ id: "a1", path: "Attachments/photo.jpg", mime: "image/jpeg", size: 3 }, 201)]);
-    const info = await attachmentsApi(api).upload({ uri: "file:///tmp/photo.jpg", name: "photo.jpg", mime: "image/jpeg" }, "Attachments");
-    expect(info.path).toBe("Attachments/photo.jpg");
-    expect(calls[0].init.body).toBeInstanceOf(FormData);
-    expect(headers(calls[0])["Content-Type"]).toBeUndefined();
-    expect(headers(calls[0]).Cookie).toBe("better-auth.session_token=abc");
+  it("uploads a file as multipart through XMLHttpRequest, with the session and vault headers", async () => {
+    const sent: { url?: string; headers: Record<string, string>; body?: unknown; withCredentials?: boolean } = { headers: {} };
+    class FakeXhr {
+      status = 0;
+      responseText = "";
+      withCredentials = true;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      open(_m: string, url: string) {
+        sent.url = url;
+      }
+      setRequestHeader(k: string, v: string) {
+        sent.headers[k] = v;
+      }
+      send(body: unknown) {
+        sent.body = body;
+        sent.withCredentials = this.withCredentials;
+        this.status = 201;
+        this.responseText = JSON.stringify({ id: "a1", path: "Attachments/photo.jpg", mime: "image/jpeg", size: 3 });
+        this.onload?.();
+      }
+    }
+    const real = globalThis.XMLHttpRequest;
+    globalThis.XMLHttpRequest = FakeXhr as unknown as typeof XMLHttpRequest;
+    try {
+      const { api } = setup([]);
+      const info = await attachmentsApi(api).upload({ uri: "file:///tmp/photo.jpg", name: "photo.jpg", mime: "image/jpeg" }, "Attachments");
+      expect(info.path).toBe("Attachments/photo.jpg");
+      expect(sent.url).toBe("https://nexus.example.com/api/attachments");
+      expect(sent.body).toBeInstanceOf(FormData);
+      expect(sent.headers.Cookie).toBe("better-auth.session_token=abc");
+      expect(sent.headers["x-nexus-vault"]).toBe(VAULT);
+      expect(sent.headers["Content-Type"]).toBeUndefined();
+      expect(sent.withCredentials).toBe(false);
+    } finally {
+      globalThis.XMLHttpRequest = real;
+    }
   });
 
   it("renames an attachment with the web PATCH body and follows pages when listing", async () => {
