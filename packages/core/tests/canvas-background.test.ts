@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backgroundCss, groupBackground, parseCanvas, serializeCanvas } from "@/lib/canvas";
+import { backgroundCss, groupBackground, parseCanvas, serializeCanvas } from "../src/canvas";
 
 describe("group background images", () => {
   it("loads an image from the vault, cover by default", () => {
