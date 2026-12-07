@@ -76,6 +76,7 @@ function RootStack() {
           <Stack.Screen name="move" options={{ ...sheet, title: "Move to" }} />
           <Stack.Screen name="dev-checks" options={{ title: "Core self-check" }} />
           <Stack.Screen name="graph" options={{ title: "Graph" }} />
+          <Stack.Screen name="canvas/[id]" options={{ title: "" }} />
           <Stack.Screen name="graph-settings" options={{ ...sheet, sheetAllowedDetents: [0.6, 1], title: "Graph settings" }} />
         </Stack.Protected>
       </Stack>

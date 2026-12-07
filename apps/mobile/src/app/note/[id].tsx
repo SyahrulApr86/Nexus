@@ -4,10 +4,10 @@ import { NoteEditor } from "@/components/note-editor";
 import { useTree } from "@/data/hooks";
 
 export default function NoteScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  // visual track: a .canvas note opens on the canvas, wherever the link to it came from.
+  const { id, text } = useLocalSearchParams<{ id: string; text?: string }>();
+  // visual track: a .canvas note opens on the canvas, wherever the link to it came from (`text=1` opens its JSON instead).
   const tree = useTree();
   const path = tree.data?.notes.find((n) => n.id === id)?.path;
-  if (path && isCanvasPath(path)) return <Redirect href={{ pathname: "/canvas/[id]", params: { id } }} />;
+  if (path && isCanvasPath(path) && !text) return <Redirect href={{ pathname: "/canvas/[id]", params: { id } }} />;
   return <NoteEditor id={id} />;
 }

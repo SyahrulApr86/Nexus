@@ -288,6 +288,25 @@ export function arrowHead(tip: Point, ctrl: Point, size = 10): string {
   return `${p(tip.x, tip.y)} ${p(bx - dy * w, by + dx * w)} ${p(bx + dy * w, by - dx * w)}`;
 }
 
+export type PlacedEdge = { edge: CanvasEdge; geo: EdgeGeometry; from: string; to: string };
+
+/** Geometry of every connection whose two cards exist; `names` gives each card's short label. */
+export function placeEdges(doc: CanvasDoc, names: Map<string, string>): PlacedEdge[] {
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const out: PlacedEdge[] = [];
+  for (const edge of doc.edges) {
+    const a = byId.get(edge.fromNode);
+    const b = byId.get(edge.toNode);
+    if (!a || !b) continue;
+    const [sa, sb] = bestSides(a, b);
+    const fromSide = edge.fromSide ?? sa;
+    const toSide = edge.toSide ?? sb;
+    const geo = edgePath(anchor(a, fromSide), fromSide, anchor(b, toSide), toSide);
+    out.push({ edge, geo, from: names.get(a.id) ?? "card", to: names.get(b.id) ?? "card" });
+  }
+  return out;
+}
+
 /** Smallest rectangle around `rects`, or null when there are none. */
 export function boundsOf(rects: readonly Rect[]): Rect | null {
   if (!rects.length) return null;
