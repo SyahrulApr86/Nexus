@@ -1,7 +1,7 @@
 import { MenuView } from "@react-native-menu/menu";
 import { FlashList } from "@shopify/flash-list";
 import { router, Stack } from "expo-router";
-import { ArrowDownUp, SearchX, TextSearch } from "lucide-react-native";
+import { ArrowDownUp, Hash, SearchX, TextSearch } from "lucide-react-native";
 import { memo, useCallback, useDeferredValue, useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { SearchHit, SearchSort } from "@/api/types";
@@ -50,6 +50,11 @@ export default function SearchScreen() {
           headerIconColor: colors.slate,
           tintColor: colors.accent,
         },
+        headerLeft: () => (
+          <Pressable onPress={() => router.push("/search/tags")} accessibilityRole="button" accessibilityLabel="Tags" hitSlop={8} style={styles.headerButton}>
+            <Icon icon={Hash} size={22} tone="accentInk" />
+          </Pressable>
+        ),
         headerRight: () => (
           <MenuView
             title="Sort by"

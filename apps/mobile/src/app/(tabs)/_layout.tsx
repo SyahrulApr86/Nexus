@@ -1,4 +1,5 @@
 import { NativeTabs } from "expo-router/native-tabs";
+import { QuickActionsHost } from "@/components/quick-actions";
 import { fonts } from "@/theme/tokens";
 import { useTheme } from "@/theme/theme";
 
@@ -9,6 +10,8 @@ import { useTheme } from "@/theme/theme";
 export default function TabsLayout() {
   const { colors } = useTheme();
   return (
+    <>
+    <QuickActionsHost />
     <NativeTabs
       backgroundColor={colors.frame}
       tintColor={colors.accentInk}
@@ -33,5 +36,6 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Icon sf={{ default: "gearshape", selected: "gearshape.fill" }} md="settings" />
       </NativeTabs.Trigger>
     </NativeTabs>
+    </>
   );
 }

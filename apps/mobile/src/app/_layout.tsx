@@ -8,6 +8,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { AuthProvider, useAuth } from "@/auth/auth";
 import { DataProvider } from "@/data/provider";
 import { useLiveSync } from "@/live/use-live-sync";
+import { RecentTracker } from "@/components/recent-tracker";
 import { useAppFonts } from "@/theme/fonts";
 import { headerOptions, navigationTheme } from "@/theme/navigation";
 import { ThemeProvider, useTheme } from "@/theme/theme";
@@ -59,6 +60,7 @@ function RootStack() {
     <NavigationThemeProvider value={navigationTheme(colors, scheme)}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       {user ? <LiveSync /> : null}
+      <RecentTracker />
       <Stack screenOptions={headerOptions(colors)}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Protected guard={!user}>
@@ -77,6 +79,7 @@ function RootStack() {
           <Stack.Screen name="dev-checks" options={{ title: "Core self-check" }} />
           {/* app-screens track */}
           <Stack.Screen name="calendar" options={{ ...sheet, title: "Calendar" }} />
+          <Stack.Screen name="switcher" options={{ ...sheet, sheetAllowedDetents: [1], headerShown: false }} />
         </Stack.Protected>
       </Stack>
     </NavigationThemeProvider>

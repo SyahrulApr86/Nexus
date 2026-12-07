@@ -1,7 +1,7 @@
 import { MenuView } from "@react-native-menu/menu";
 import { FlashList } from "@shopify/flash-list";
 import { router, Stack } from "expo-router";
-import { FilePlus, FolderOpen, Plus } from "lucide-react-native";
+import { Command, FilePlus, FolderOpen, Plus } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
 import { Platform, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { useTree, useTreeActions } from "@/data/hooks";
@@ -99,7 +99,21 @@ export function NoteBrowser({ folder }: { folder: string }) {
     <Stack.Screen
       options={{
         title,
-        headerRight: () => newMenu,
+        headerRight: () => (
+          <View style={styles.headerActions}>
+            <Pressable
+              onPress={() => router.push("/switcher")}
+              accessibilityRole="button"
+              accessibilityLabel="Jump to a note"
+              accessibilityHint="Recent notes, any note by name, and commands"
+              hitSlop={8}
+              style={styles.headerButton}
+            >
+              <Icon icon={Command} size={21} tone="accentInk" />
+            </Pressable>
+            {newMenu}
+          </View>
+        ),
         headerLeft: folder ? undefined : () => <VaultButton />,
       }}
     />
@@ -151,6 +165,7 @@ function summary(entries: FolderEntry[]) {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   headerButton: { minWidth: touch.min, minHeight: touch.min, alignItems: "center", justifyContent: "center" },
+  headerActions: { flexDirection: "row", alignItems: "center" },
   caption: { paddingHorizontal: space[4], paddingVertical: space[2], borderBottomWidth: StyleSheet.hairlineWidth },
   tabular: { fontVariant: ["tabular-nums"] },
 });
