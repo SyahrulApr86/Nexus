@@ -1,26 +1,34 @@
 # syntax=docker/dockerfile:1
 
+# Monorepo build: the web app and collab service live in apps/web, shared code in packages/core.
+
 FROM node:24-alpine AS base
 RUN corepack enable
 WORKDIR /app
 
 # --- Dependencies (full, incl. dev: needed for build and migrations) ---
+# The package store and pnpm's metadata cache live in BuildKit cache mounts, outside every layer: only node_modules ends up
+# in the image. `pnpm fetch` needs nothing but the lockfile, so it is skipped until that changes.
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=nexus-pnpm,target=/pnpm-store --mount=type=cache,id=nexus-pnpm-cache,target=/root/.cache/pnpm \
+    pnpm fetch --frozen-lockfile --store-dir /pnpm-store
+COPY . .
+# The web app and what it depends on (packages/core); other workspace apps are not installed.
+RUN --mount=type=cache,id=nexus-pnpm,target=/pnpm-store --mount=type=cache,id=nexus-pnpm-cache,target=/root/.cache/pnpm \
+    pnpm install --frozen-lockfile --offline --store-dir /pnpm-store --filter "@nexus/web..."
 
 # --- Build the Next.js standalone server ---
 FROM deps AS build
-COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /app/apps/web
 RUN pnpm build
 # Real-time collaboration service: one self-contained bundle, run by compose service "collab".
 RUN node collab/build.mjs
 
 # --- One-shot migration runner (docker compose service "migrate") ---
 FROM deps AS migrate
-COPY drizzle ./drizzle
-COPY scripts ./scripts
+WORKDIR /app/apps/web
 CMD ["node", "scripts/migrate.mjs"]
 
 # --- Minimal runtime image ---
@@ -34,10 +42,12 @@ RUN addgroup -S nexus && adduser -S nexus -G nexus
 # Attachment storage (NEXUS_DATA_DIR). A new named volume mounted here copies this owner and mode.
 RUN mkdir -p /data && chown nexus:nexus /data && chmod 750 /data
 ENV NEXUS_DATA_DIR=/data
-COPY --from=build --chown=nexus:nexus /app/.next/standalone ./
-COPY --from=build --chown=nexus:nexus /app/.next/static ./.next/static
-COPY --from=build --chown=nexus:nexus /app/public ./public
-COPY --from=build --chown=nexus:nexus /app/build/collab/server.mjs ./collab/server.mjs
+# The standalone output mirrors the monorepo (outputFileTracingRoot): apps/web/server.js plus the
+# traced node_modules at its root. Static files and public/ go next to server.js.
+COPY --from=build --chown=nexus:nexus /app/apps/web/.next/standalone ./
+COPY --from=build --chown=nexus:nexus /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=build --chown=nexus:nexus /app/apps/web/public ./apps/web/public
+COPY --from=build --chown=nexus:nexus /app/apps/web/build/collab/server.mjs ./collab/server.mjs
 USER nexus
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node", "apps/web/server.js"]
