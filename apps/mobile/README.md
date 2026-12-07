@@ -3,7 +3,7 @@
 The native Nexus app for iOS and Android: Expo SDK 58, React Native 0.88 with the New
 Architecture, and Expo Router with native tabs and stacks. It talks to the same server and API as
 the web app in `apps/web`. Shared logic comes from `@nexus/core`: markdown parsing, links, search
-query parsing, diff and three-way merge, and API types.
+query parsing, diff and three-way merge, API types, the graph view model and JSON Canvas.
 
 ## Run it
 
@@ -54,6 +54,9 @@ src/
   components/     UI built from theme tokens (rows, states, fields, buttons, sheets' parts)
   theme/          tokens from DESIGN.md, light/dark provider, navigation theme, fonts
   lib/            pure helpers (tree, dates, names, snippets, properties, prefs)
+  graph/          graph screen engine: d3-force layout, Skia picture recording, settings per vault
+  canvas/         canvas editing on the shared @nexus/core reducer, card placement
+  assistant/      assistant chat state (streaming turn, history selection)
 ```
 
 ### Navigation
@@ -171,8 +174,8 @@ from here.
 | Offline (IndexedDB + service worker) | todo | Phase 3: SQLite local-first repository behind `NotesRepository`, outbox, FTS5 local search |
 | Attachments: upload, import, rename, move | todo | Image picker / camera / Files into `POST /api/attachments`; images in the editor through the bridge; attachment list sheet |
 | Command palette | todo | Quick switcher sheet from a header button (notes, then commands), plus iOS/Android app shortcuts |
-| Graph view | todo | Root-stack screen drawn with react-native-skia (or the web graph in a DOM component first) |
-| Canvas | todo | Read-only canvas in a DOM component first; editing later |
+| Graph view | done | Skia screen (d3-force layout on JS, camera on the UI thread): pan, pinch, tap to open, hold to light and drag, +/−/fit, list view for screen readers; settings sheet with every web filter, groups, display and forces (per vault on the phone). Global from the Notes header, local (depth 1-3) from the note menu |
+| Canvas | done | Native canvas (RN views in one transformed world view, connections in SVG): text, note, image, web page and group cards, colours, connections with labels/colours/arrows, group backgrounds and layouts, connect to, duplicate, group the selection, select all, undo/redo, outline, zoom to fit; drag (hold first unless selected) and corner resize. New canvas from the + menu |
 | Collab (Yjs) | todo | y-codemirror inside the editor DOM component, server URL and session passed over the bridge |
 | History and diff | todo | History sheet from the note menu; the diff rows already shared with the compare sheet (`@nexus/core/diff`) |
 | Focus mode | todo | Note header toggle that hides the status line and toolbar (typewriter scroll in the DOM editor) |
@@ -181,7 +184,7 @@ from here.
 | Tab groups | todo | Recent-notes switcher (long-press the Notes tab or a header button); split view on tablets |
 | Templates and template picker | todo | "New from template" in the New menu; picker sheet listing the templates folder |
 | Bookmarks | todo | Bookmarks section at the top of the Notes root; bookmark toggle in the note menu |
-| AI chat sidebar with proposals | todo | Root-stack chat screen (BYOK key from Settings), proposals rendered as diff cards using the compare sheet's rows |
+| AI chat sidebar with proposals | done | Assistant screen: streaming replies over expo/fetch, tools and notices, proposals as diff cards (shared DiffRow) with Apply/Discard, chat history sheet with delete, the open note as context, stop, the 8000-character limit. From the Notes header and the note menu. The BYOK key itself is set in Settings → AI (Settings row) or on the web |
 
 Native-only, planned after parity: share extension (send text, links and images to a note),
 home-screen widgets (today, quick capture), biometric lock, push notifications.
