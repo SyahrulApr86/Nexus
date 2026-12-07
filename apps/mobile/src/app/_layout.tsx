@@ -60,6 +60,7 @@ function RootStack() {
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       {user ? <LiveSync /> : null}
       <Stack screenOptions={headerOptions(colors)}>
+        <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Protected guard={!user}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         </Stack.Protected>

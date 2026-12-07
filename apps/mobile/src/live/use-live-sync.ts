@@ -62,9 +62,10 @@ export function useLiveSync() {
       });
       try {
         const url = `${serverUrl}/api/vault/events?vault=${encodeURIComponent(vault ?? "")}`;
+        const c = await cookie();
         const res = await streamingFetch(url, {
-          headers: { Accept: "text/event-stream", Cookie: await cookie() },
-          credentials: "omit",
+          headers: c ? { Accept: "text/event-stream", Cookie: c } : { Accept: "text/event-stream" },
+          credentials: c ? "omit" : "same-origin",
           signal: controller.signal,
         });
         if (!res.ok || !res.body) throw new Error(`events ${res.status}`);

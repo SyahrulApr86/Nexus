@@ -167,6 +167,35 @@ export default function NoteEditor({ ref, initialDoc, noteNames, theme, onChange
           syntaxHighlighting(highlight),
           marks,
           EditorView.lineWrapping,
+          // Through the theme, not page CSS: CodeMirror's base theme sets a monospace scroller font
+          // with a higher specificity than a plain .cm-scroller rule.
+          EditorView.theme({
+            "&": { fontFamily: '"Literata", Georgia, serif', backgroundColor: "var(--bg)", color: "var(--text)" },
+            "&.cm-focused": { outline: "none" },
+            ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.7", overflow: "visible" },
+            ".cm-content": { padding: "12px 20px 160px", caretColor: "var(--accent)", maxWidth: "46rem", margin: "0 auto" },
+            ".cm-cursor, .cm-dropCursor": { borderLeft: "2px solid var(--accent)" },
+            "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "var(--active)" },
+            ".cm-placeholder": { color: "var(--fog)" },
+            ".cm-tooltip": {
+              backgroundColor: "var(--raised)",
+              border: "1px solid var(--hairline)",
+              borderRadius: "8px",
+              color: "var(--text)",
+              fontFamily: '"Hanken Grotesk", system-ui, sans-serif',
+              fontSize: "15px",
+              boxShadow: "0 16px 40px -12px rgb(0 0 0 / .42)",
+              overflow: "hidden",
+            },
+            ".cm-tooltip.cm-tooltip-autocomplete > ul": { maxHeight: "40vh", fontFamily: "inherit" },
+            ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "10px 14px", lineHeight: "24px" },
+            ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
+              backgroundColor: "var(--active)",
+              color: "var(--text)",
+              boxShadow: "inset 1px 0 0 var(--accent)",
+            },
+            ".cm-completionMatchedText": { textDecoration: "none", color: "var(--mark-ink)" },
+          }),
           placeholder("Start writing…"),
           autocompletion({ override: [completeLinks], icons: false, activateOnTyping: true }),
           keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...completionKeymap]),
@@ -277,20 +306,9 @@ export default function NoteEditor({ ref, initialDoc, noteNames, theme, onChange
     <div style={{ ...cssVars(theme), minHeight: "100%", background: "var(--bg)" }}>
       <style>{`
         html, body, #root { margin: 0; background: var(--bg); -webkit-text-size-adjust: 100%; }
-        .cm-editor { background: var(--bg); color: var(--text); font-family: "Literata", Georgia, serif; font-size: ${fontSize}px; }
-        .cm-editor.cm-focused { outline: none; }
-        .cm-scroller { font-family: inherit; line-height: 1.7; overflow: visible; }
-        .cm-content { padding: 8px 20px 160px; caret-color: var(--accent); max-width: 46rem; margin: 0 auto; }
-        .cm-line { padding: 0; }
-        .cm-cursor { border-left: 2px solid var(--accent); }
-        .cm-selectionBackground, .cm-focused .cm-selectionBackground, ::selection { background: var(--active) !important; }
-        .cm-placeholder { color: var(--fog); }
+        .cm-editor { font-size: ${fontSize}px; }
         .cm-wikilink { color: var(--accent-ink); }
         .cm-tag { color: var(--mark-ink); }
-        .cm-tooltip { background: var(--raised); border: 1px solid var(--hairline); border-radius: 8px; color: var(--text); font-family: "Hanken Grotesk", system-ui; font-size: 15px; box-shadow: 0 16px 40px -12px rgb(0 0 0 / .42); }
-        .cm-tooltip-autocomplete > ul { max-height: 40vh; }
-        .cm-tooltip-autocomplete > ul > li { padding: 10px 14px; min-height: 24px; }
-        .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--active); color: var(--text); box-shadow: inset 1px 0 0 var(--accent); }
       `}</style>
       <div ref={host} />
     </div>

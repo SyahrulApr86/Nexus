@@ -1,6 +1,7 @@
 import { expoClient } from "@better-auth/expo/client";
 import { createAuthClient } from "better-auth/react";
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 import { createContext, use, useCallback, useMemo, useState, type ReactNode } from "react";
 import { readServerUrl, writeServerUrl } from "./server-url";
 
@@ -66,7 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signOut: async () => {
         await client.signOut().catch(() => undefined);
       },
-      cookie: async () => client.getCookie(),
+      // The web build (development) rides on the browser's own same-origin cookie instead.
+      cookie: async () => (Platform.OS === "web" ? "" : client.getCookie()),
     }),
     [client, serverUrl, session.data, session.isPending, signIn],
   );

@@ -58,8 +58,9 @@ export function createApi(config: ApiConfig) {
         method: init.method ?? "GET",
         headers,
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
-        // The cookie is set by hand above; a platform cookie jar must not add or replace it.
-        credentials: "omit",
+        // The cookie is set by hand above; a platform cookie jar must not add or replace it. Without
+        // one (the web build in development) the browser's same-origin cookie is used.
+        credentials: cookie ? "omit" : "same-origin",
       });
     } catch {
       throw new ApiError("You appear to be offline. Check your connection and try again.", 0);

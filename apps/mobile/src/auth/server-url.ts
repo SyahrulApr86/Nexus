@@ -26,5 +26,12 @@ export function normalizeServerUrl(input: string): ServerUrlResult {
   return { ok: true, url: u.origin };
 }
 
-export const readServerUrl = () => prefs.get(KEY) ?? DEFAULT_SERVER;
+/**
+ * The web build (development only) talks to Metro's own origin, which proxies /api/* to a local
+ * Nexus server (metro.config.js); a browser cannot reach another origin without CORS.
+ */
+const webDevOrigin = () =>
+  process.env.EXPO_OS === "web" && __DEV__ && typeof location !== "undefined" ? location.origin : null;
+
+export const readServerUrl = () => webDevOrigin() ?? prefs.get(KEY) ?? DEFAULT_SERVER;
 export const writeServerUrl = (url: string) => prefs.set(KEY, url === DEFAULT_SERVER ? null : url);
