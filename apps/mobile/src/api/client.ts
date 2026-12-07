@@ -116,8 +116,6 @@ export function createApi(config: ApiConfig) {
     rmdir: (path: string) => req<unknown>(`/api/folders?path=${encodeURIComponent(path)}`, { method: "DELETE" }),
     vaults: () => req<VaultSummary[]>("/api/vaults", { vault: null }),
     vault: () => req<{ id: string; name: string }>("/api/vault"),
-    /** Any JSON endpoint, for the feature modules under src/api/ (settings, vaults, tokens, …). */
-    request: req,
     /** Server address and session, for downloads that are not JSON (vault export). */
     config,
   };
