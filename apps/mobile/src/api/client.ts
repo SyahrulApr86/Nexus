@@ -76,6 +76,8 @@ export function createApi(config: ApiConfig) {
   }
 
   return {
+    /** Any endpoint, for API modules kept in their own files (./sync.ts). */
+    request: req,
     tree: () => req<NoteTree>("/api/notes"),
     get: (id: string) => req<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`),
     create: (path: string, content = "") => req<CreatedNote>("/api/notes", { method: "POST", body: { path, content } }),

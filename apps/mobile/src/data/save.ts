@@ -6,7 +6,9 @@ export type Base = { content: string; updatedAt: string };
 export type SaveResult =
   | { status: "saved"; content: string; updatedAt: string }
   | { status: "merged"; content: string; updatedAt: string }
-  | { status: "conflict"; theirs: Base };
+  | { status: "conflict"; theirs: Base }
+  /** Kept on this device (offline, or behind earlier queued edits); the outbox sends it later. */
+  | { status: "queued"; content: string; updatedAt: string };
 
 type SaveFn = (id: string, content: string, baseUpdatedAt?: string) => Promise<{ updatedAt: string }>;
 

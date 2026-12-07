@@ -3,6 +3,8 @@ import { createAuthClient } from "better-auth/react";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { createContext, use, useCallback, useMemo, useState, type ReactNode } from "react";
+import { wipeOffline } from "@/data/local/offline";
+import { deleteSql } from "@/data/local/sql-expo";
 import { readServerUrl, writeServerUrl } from "./server-url";
 
 /** One Better Auth client per server: the cookie in SecureStore is kept per server by its prefix. */
@@ -65,7 +67,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pending: session.isPending,
       signIn,
       signOut: async () => {
+        const id = (session.data?.user as SessionUser | undefined)?.id;
         await client.signOut().catch(() => undefined);
+        // This account's offline copy and unsent edits leave the phone with it.
+        if (id && Platform.OS !== "web") await wipeOffline(serverUrl, id, deleteSql).catch(() => undefined);
       },
       // The web build (development) rides on the browser's own same-origin cookie instead.
       cookie: async () => (Platform.OS === "web" ? "" : client.getCookie()),
