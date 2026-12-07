@@ -4,8 +4,11 @@
   "private": true,
   "description": "The note editor and markdown rendering shared by the Nexus web app and the mobile app's editor (a DOM component): CodeMirror extensions, live preview, query blocks, image embeds, typewriter scroll, collaboration sessions, and the reading-view renderer.",
   "type": "module",
-  "sideEffects": ["./src/query/element.ts"],
+  "sideEffects": [
+    "./src/query/element.ts"
+  ],
   "exports": {
+    "./styles/*.css": "./src/styles/*.css",
     "./*": "./src/*.ts"
   },
   "scripts": {

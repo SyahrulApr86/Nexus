@@ -1,0 +1,719 @@
+/*
+ * The note's own styles: CodeMirror decorations, the reading view, rich markdown (callouts, math,
+ * embeds), heading/block flashes and ```query results. Shared by the web app (globals.css imports it)
+ * and the mobile editor's DOM component; both define the tokens (--fg, --muted, --accent, ...).
+ */
+@layer components {
+  /* ---------- CodeMirror decorations (layout lives in the editor theme) ---------- */
+  .cm-wikilink {
+    color: var(--accent-ink);
+    cursor: pointer;
+  }
+  .cm-wikilink-ghost {
+    color: var(--faint);
+    text-decoration: underline dotted var(--faint);
+    text-underline-offset: 3px;
+  }
+  .cm-tag {
+    color: var(--mark-ink);
+    background: var(--mark-soft);
+    border-radius: 2px;
+    padding: 0 4px;
+    font-family: var(--font-ui);
+    font-size: 0.88em;
+  }
+  .cm-highlight {
+    background: var(--hl);
+    border-radius: 2px;
+  }
+  .cm-tooltip {
+    background: var(--sheet) !important;
+    border: 1px solid var(--mist) !important;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: var(--shadow-float);
+    font-family: var(--font-ui);
+  }
+  .cm-tooltip-autocomplete > ul > li {
+    padding: 4px 10px !important;
+    font-size: 14px;
+  }
+  .cm-tooltip-autocomplete > ul > li[aria-selected] {
+    background: var(--active) !important;
+    color: var(--fg) !important;
+    box-shadow: inset 2px 0 0 var(--focus);
+  }
+  .cm-panels {
+    background: var(--frame) !important;
+    color: var(--fg) !important;
+    border-color: var(--border) !important;
+    font-family: var(--font-ui);
+  }
+
+  /* ---------- Reading view ---------- */
+  .reading {
+    font-family: var(--font-note);
+    font-size: 17px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+    hanging-punctuation: first;
+  }
+  .reading > :first-child {
+    margin-top: 0;
+  }
+  /* Headings in the interface face, set tight: Literata carries the prose, Hanken the structure. */
+  .reading h1,
+  .reading h2,
+  .reading h3,
+  .reading h4,
+  .reading h5,
+  .reading h6 {
+    font-family: var(--font-ui);
+    font-weight: 600;
+    line-height: 1.25;
+    text-wrap: balance;
+    margin: 1.8em 0 0.5em;
+  }
+  .reading h1 { font-size: 1.6em; letter-spacing: -0.025em; }
+  .reading h2 { font-size: 1.32em; letter-spacing: -0.02em; }
+  .reading h3 { font-size: 1.1em; letter-spacing: -0.01em; }
+  .reading h4,
+  .reading h5,
+  .reading h6 { font-size: 1em; }
+  .reading p { margin: 0.75em 0; }
+  .reading ul { list-style: disc; padding-left: 1.4em; margin: 0.6em 0; }
+  .reading ol { list-style: decimal; padding-left: 1.4em; margin: 0.6em 0; }
+  .reading li { margin: 0.2em 0; }
+  .reading li::marker { color: var(--faint); }
+  .reading li.task-list-item { list-style: none; margin-left: -1.3em; }
+  .reading li.task-list-item > label,
+  .reading li.task-list-item > p > label { cursor: pointer; }
+  .reading input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    margin-right: 0.45em;
+    vertical-align: -2px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .reading a {
+    color: var(--accent-ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    /* 70% keeps the underline itself at >= 3:1, so links never rely on colour alone (1.4.1). */
+    text-decoration-color: color-mix(in srgb, var(--accent-ink) 70%, transparent);
+  }
+  .reading a:hover,
+  .reading a:focus-visible {
+    text-decoration-color: currentColor;
+  }
+  .reading a.ghost {
+    color: var(--faint);
+    text-decoration: underline dotted;
+  }
+  .reading a[href^="tag:"] {
+    color: var(--mark-ink);
+    background: var(--mark-soft);
+    border-radius: 2px;
+    padding: 0 4px;
+    font-family: var(--font-ui);
+    font-size: 0.82em;
+    text-decoration: none;
+  }
+  .reading blockquote {
+    margin: 1em 0;
+    padding: 0.1em 0 0.1em 1em;
+    border-left: 1px solid var(--control);
+    color: var(--muted);
+  }
+  .reading code {
+    font-family: var(--font-code);
+    font-size: 0.84em;
+    background: var(--code-bg);
+    border-radius: 2px;
+    padding: 0.1em 0.35em;
+  }
+  .reading pre {
+    background: var(--code-bg);
+    border-radius: 8px;
+    padding: 12px 16px;
+    overflow-x: auto;
+    margin: 1em 0;
+    line-height: 1.55;
+  }
+  .reading pre code {
+    background: none;
+    padding: 0;
+  }
+  .reading hr {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 2em 0;
+  }
+  .reading table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+    margin: 1em 0;
+    font-family: var(--font-ui);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .reading th,
+  .reading td {
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+  }
+  /* Column alignment written in the markdown wins over the default. */
+  .reading :is(th, td)[align="center"] {
+    text-align: center;
+  }
+  .reading :is(th, td)[align="right"] {
+    text-align: right;
+  }
+  .reading th {
+    color: var(--muted);
+    font-weight: 500;
+    border-bottom-color: var(--border);
+  }
+  .reading img {
+    /* Inline, like Obsidian: ![[icon.png|24]] in a sentence stays in the sentence (preflight makes it a block). */
+    display: inline-block;
+    vertical-align: middle;
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+  }
+  /* Attachments (src/lib/markdown/attachments.ts): audio, video, PDF cards and missing files. */
+  .reading video {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0.75em 0;
+    border-radius: 8px;
+    background: var(--code-bg);
+  }
+  .reading audio {
+    display: block;
+    width: min(100%, 480px);
+    margin: 0.75em 0;
+  }
+  .reading a.attachment-card {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: 100%;
+    margin: 0.25em 0;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: var(--font-ui);
+    line-height: 20px;
+    text-decoration: none;
+  }
+  .reading a.attachment-card:hover {
+    border-color: var(--control);
+  }
+  .reading .attachment-name {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--accent-ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+  }
+  .reading .attachment-meta {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  /* A file the vault does not have: styled like a link to a missing note, but inert. */
+  .reading .ghost-attachment {
+    color: var(--faint);
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+  .reading mark {
+    background: var(--hl);
+    color: inherit;
+    border-radius: 2px;
+    padding: 0 2px;
+  }
+  .reading .frontmatter {
+    font-family: var(--font-code);
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--muted);
+    background: var(--code-bg);
+    border-radius: 8px;
+    padding: 12px 16px;
+    white-space: pre-wrap;
+    margin-bottom: 1.5em;
+  }
+  /* Fallback when a note cannot be formatted (reader.tsx): a short notice, then the source. */
+  .reading .render-error {
+    color: var(--muted);
+    font-size: 0.9em;
+  }
+  .reading .render-plain {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ---------- Rich markdown ---------- */
+/* Callouts, math, diagrams, embeds and footnotes in the reading view.
+   Callout tints: every title and body pair checked at >= 5.2:1 in both themes. */
+@layer components {
+  :root {
+    --callout-green-bg: #e9f2ee;
+    --callout-green-ink: #1f6e47;
+    --callout-red-bg: #faebec;
+    --callout-red-ink: #b3202a;
+    --callout-amber-bg: #f6f0dc;
+    --callout-amber-ink: #7a5a00;
+  }
+  :root[data-theme="dark"] {
+    --callout-green-bg: #102725;
+    --callout-green-ink: #3fc07a;
+    --callout-red-bg: #251d24;
+    --callout-red-ink: #f07a82;
+    --callout-amber-bg: #241f10;
+    --callout-amber-ink: #e0b84a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --callout-green-bg: #102725;
+      --callout-green-ink: #3fc07a;
+      --callout-red-bg: #251d24;
+      --callout-red-ink: #f07a82;
+      --callout-amber-bg: #241f10;
+      --callout-amber-ink: #e0b84a;
+    }
+  }
+
+  /* Blueprint callouts: one flat panel step with a hairline edge for every kind; the kind's
+     colour is carried by the title alone, so colour stays rationed on the sheet. */
+  .reading .callout {
+    --callout-ink: var(--accent-ink);
+    margin: 1.25em 0;
+    padding: 12px 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--code-bg);
+  }
+  .reading .callout[data-callout="question"],
+  .reading .callout[data-callout="example"],
+  .reading .callout[data-callout="quote"] {
+    --callout-ink: var(--fg);
+  }
+  .reading .callout[data-callout="tip"],
+  .reading .callout[data-callout="success"] {
+    --callout-ink: var(--callout-green-ink);
+  }
+  /* Amber, not the brand orange: orange is reserved for tags, highlights and search hits. */
+  .reading .callout[data-callout="warning"] {
+    --callout-ink: var(--callout-amber-ink);
+  }
+  /* Inline code keeps its edge on any callout tint. */
+  .reading .callout code {
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .reading .callout[data-callout="failure"],
+  .reading .callout[data-callout="danger"],
+  .reading .callout[data-callout="bug"] {
+    --callout-ink: var(--callout-red-ink);
+  }
+  .reading .callout-title {
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 600;
+    color: var(--callout-ink);
+    margin: 0;
+  }
+  .reading .callout-content {
+    margin-top: 6px;
+  }
+  .reading .callout-content > :first-child {
+    margin-top: 0;
+  }
+  .reading .callout-content > :last-child {
+    margin-bottom: 0;
+  }
+  .reading details.callout > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    list-style: none;
+    border-radius: 2px;
+  }
+  .reading details.callout > summary::-webkit-details-marker {
+    display: none;
+  }
+  .reading details.callout > summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    margin-left: 2px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 150ms var(--ease-out-quint);
+  }
+  .reading details.callout:not([open]) > summary::after {
+    transform: rotate(-45deg);
+  }
+
+  .reading .katex {
+    font-size: 1.06em;
+  }
+  .reading .katex-display {
+    margin: 1em 0;
+    padding: 4px 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .reading .mermaid-diagram {
+    margin: 1.25em 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .reading .mermaid-diagram svg {
+    max-width: 100%;
+    height: auto;
+  }
+  /* The global reduced-motion rule sets transition-duration 0.01ms on everything, which
+     skews Mermaid's measurements and shrinks diagrams; diagrams have no motion anyway. */
+  @media (prefers-reduced-motion: reduce) {
+    [id^="nexus-mermaid-"],
+    [id^="nexus-mermaid-"] *,
+    [id^="dnexus-mermaid-"],
+    [id^="dnexus-mermaid-"] *,
+    .reading .mermaid-diagram * {
+      transition-duration: 0s !important;
+    }
+  }
+  .reading .math-block {
+    margin: 1em 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .reading .mermaid-error {
+    margin: 1em 0 0.25em;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--negative);
+  }
+
+  .reading .embed {
+    margin: 1.25em 0;
+    padding: 12px 16px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .reading .embed > .embed-title {
+    display: inline-block;
+    margin-bottom: 6px;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .reading .embed-body > :first-child {
+    margin-top: 0;
+  }
+  .reading .embed-body > :last-child {
+    margin-bottom: 0;
+  }
+  .reading .embed-note {
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--faint);
+  }
+
+  .reading .footnotes {
+    margin-top: 2.5em;
+    padding-top: 1em;
+    border-top: 1px solid var(--border);
+    font-size: 0.88em;
+    color: var(--muted);
+  }
+  .reading .footnotes ol {
+    padding-left: 1.2em;
+  }
+  .reading sup > a,
+  .reading .data-footnote-backref {
+    text-decoration: none;
+    font-family: var(--font-ui);
+  }
+  .reading sup > a {
+    padding: 0 2px;
+    font-size: 0.8em;
+  }
+}
+
+
+/* render: heading and block links land on their target with a short flash (reading view and
+   editor). Blue is the app's "you are here" colour; with reduced motion the tint shows, then goes,
+   without fading. */
+@layer components {
+  @keyframes fragment-flash {
+    from {
+      background-color: var(--accent-soft);
+    }
+    to {
+      background-color: transparent;
+    }
+  }
+  .reading .fragment-flash,
+  .cm-editor .cm-line.cm-fragment-flash {
+    border-radius: 2px;
+    animation: fragment-flash 1.6s var(--ease-out-quint);
+  }
+  .reading .fragment-flash:focus {
+    outline: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reading .fragment-flash,
+    .cm-editor .cm-line.cm-fragment-flash {
+      animation: none;
+      background-color: var(--accent-soft);
+    }
+  }
+}
+/* end render */
+
+/* ---- query-block: ```query results in the reading view and Live Preview (src/components/workspace/query) ---- */
+@layer components {
+  /* Framed like a note embed: a hairline panel, the caption row on top, the results in the note's own type. */
+  .query-block {
+    display: block;
+    margin: 1.25em 0;
+    padding: 8px 16px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: var(--font-note);
+    overflow-wrap: anywhere;
+  }
+  /* Before the element runs (and on public share pages) the query reads as a plain code block. */
+  .query-block:not(:defined) {
+    padding: 0;
+    border: 0;
+  }
+  .query-block .query-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 28px;
+  }
+  .query-block .query-caption {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .query-block .query-edit {
+    flex: none;
+    min-height: 28px;
+    margin-right: -8px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--accent-ink);
+    cursor: pointer;
+  }
+  .query-block .query-edit:hover {
+    background: var(--hover);
+  }
+  .query-block .query-body > :first-child {
+    margin-top: 4px;
+  }
+  .query-block .query-body > :last-child {
+    margin-bottom: 0;
+  }
+  .query-block a {
+    color: var(--accent-ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in srgb, var(--accent-ink) 70%, transparent);
+    cursor: pointer;
+  }
+  .query-block a:hover,
+  .query-block a:focus-visible {
+    text-decoration-color: currentColor;
+  }
+  .query-block .query-folder {
+    margin-left: 4px;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--faint);
+  }
+
+  .query-block .query-list {
+    list-style: disc;
+    margin: 0.4em 0;
+    padding-left: 1.4em;
+  }
+  .query-block .query-list li {
+    margin: 0.2em 0;
+  }
+  .query-block .query-list li::marker {
+    color: var(--faint);
+  }
+
+  .query-block .query-table {
+    margin: 4px -4px 0;
+    overflow-x: auto;
+    /* Its width comes from the note column, never from the table: a wide table scrolls here
+       instead of widening the editor line (Live Preview sits in a shrink-to-fit flex item). */
+    contain: inline-size;
+  }
+  .query-block .query-table table {
+    display: table;
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+  .query-block .query-table :is(th, td) {
+    padding: 6px 12px 6px 4px;
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+  }
+  .query-block .query-table th {
+    color: var(--muted);
+    font-weight: 500;
+    white-space: nowrap;
+    border-bottom-color: var(--border);
+  }
+  .query-block .query-table tr:last-child td {
+    border-bottom: 0;
+  }
+  .query-block .query-table .query-num {
+    text-align: right;
+  }
+  /* Cells never split a word: values stay on one line and a wide table scrolls inside its own
+     focusable region; only the Note column wraps, between words, at a readable width. */
+  .query-block .query-table :is(th, td) {
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .query-block .query-table :is(th, td):not(:first-child) {
+    white-space: nowrap;
+  }
+  .query-block .query-table :is(th, td):first-child {
+    min-width: 12ch;
+    overflow-wrap: break-word;
+  }
+
+  .query-block .query-group {
+    margin: 0.9em 0 0.15em;
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+  .query-block .query-tasks > .query-group:first-child {
+    margin-top: 4px;
+  }
+  .query-block .query-tasks ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .query-block .query-tasks li.task-list-item {
+    margin: 0.2em 0;
+    list-style: none;
+  }
+  .query-block .query-tasks label {
+    cursor: pointer;
+  }
+  .query-block .query-tasks input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    margin: 0 0.45em 0 0;
+    vertical-align: -2px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .query-block .query-tasks input[type="checkbox"]:disabled {
+    cursor: default;
+  }
+  .query-block .query-task-done span {
+    color: var(--muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--faint);
+  }
+
+  .query-block .query-error,
+  .query-block .query-status {
+    margin: 4px 0 0;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--muted);
+  }
+  .query-block .query-error,
+  .query-block .query-status-error {
+    color: var(--negative);
+  }
+  .query-block .query-status:empty {
+    display: none;
+  }
+  .query-block .query-source {
+    margin: 8px 0 0;
+    padding: 10px 14px;
+    border-radius: 6px;
+    background: var(--code-bg);
+    overflow-x: auto;
+    font-family: var(--font-code);
+    font-size: 0.84em;
+    line-height: 1.55;
+    white-space: pre;
+  }
+  .query-block .query-source code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+  }
+  .query-block .query-error-line {
+    text-decoration: underline wavy var(--negative);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+
+  /* In Live Preview the block sits in the editor's pre-wrapped text: lay it out as reading text. */
+  .cm-query-widget.query-block {
+    margin: 0.5em 0;
+    white-space: normal;
+    cursor: default;
+  }
+  @media (max-width: 767px) {
+    .query-block {
+      padding: 8px 12px 10px;
+    }
+  }
+}
+/* ---- end query-block ---- */
