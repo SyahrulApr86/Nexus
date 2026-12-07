@@ -90,6 +90,12 @@ src/
     `@nexus/core/merge3`.
   - Edits to the same line open the compare sheet.
   - Offline text is kept and saved again when the connection returns.
+- **Changes from sheets.** Properties, templates and attachments change a note's text outside
+  the editor. They call `useNoteEdit()` (`data/note-edit.ts`): an open note (registered in
+  `data/open-notes.ts`) takes the change through `NoteSession.edit`, so the editor shows it and
+  autosave sends it; a closed note is read, changed and saved with the same merge rules.
+- **Feature APIs.** History, shares, bookmarks and attachments have their own modules in
+  `src/api/` over `api.request` (same session, vault header and errors as the core client).
 
 ### Editor bridge
 
@@ -164,23 +170,23 @@ from here.
 | Backlinks | done | Sheet from the note header (with count badge) |
 | Daily notes | partial | Today tab opens/creates `Daily/YYYY-MM-DD`. Todo: custom folder/format and the daily template (they live in browser storage on the web: needs settings sync), calendar month view as a sheet |
 | Vault management and export | partial | Vault switcher sheet. Todo: create, rename, delete vault; export .zip through the share sheet; import from Files |
-| Properties | partial | Read-only spec table, tags as chips, URLs open. Todo: editing (typed fields per property, add/remove) in the same sheet |
+| Properties | done | Properties sheet: typed fields (text, list chips, number, checkbox switch, date, date and time), add, rename, change type, remove, URLs open; the web rules from `@nexus/core/markdown` (frontmatter-edit); types picked per key kept in the web `nexus-templates` preference shape. Changes go through the open note session |
 | Settings | partial | Theme, server, account, sign out. Todo: AI chat BYOK keys, MCP tokens, link format, editor and daily/template settings |
 | Tags | partial | Tags show in properties and in search (`#tag`, `tag:`). Todo: tag browser screen (counts, nested tags) under Search |
 | Live preview and reader mode | todo | Live preview as CodeMirror decorations inside the editor DOM component (shares the web extension); reader mode as a toggle in the note header |
 | Offline (IndexedDB + service worker) | todo | Phase 3: SQLite local-first repository behind `NotesRepository`, outbox, FTS5 local search |
-| Attachments: upload, import, rename, move | todo | Image picker / camera / Files into `POST /api/attachments`; images in the editor through the bridge; attachment list sheet |
+| Attachments: upload, import, rename, move | partial | Attachments sheet (note menu): upload from Photos, Camera or Files into the folder the attachment settings name, embedded at the end of the note as a wikilink or markdown link (choice in the sheet, `nexus-attachments` preference); list with image thumbnails, search, rename or move (links rewritten server side), copy embed link, delete. Rules shared through `@nexus/core/attachments`. Todo: import from a web link (`/api/attachments/import-url`), the location setting UI (root / note folder / named folder; Settings track), images rendered in the editor (editor track) |
 | Command palette | todo | Quick switcher sheet from a header button (notes, then commands), plus iOS/Android app shortcuts |
 | Graph view | todo | Root-stack screen drawn with react-native-skia (or the web graph in a DOM component first) |
 | Canvas | todo | Read-only canvas in a DOM component first; editing later |
 | Collab (Yjs) | todo | y-codemirror inside the editor DOM component, server URL and session passed over the bridge |
-| History and diff | todo | History sheet from the note menu; the diff rows already shared with the compare sheet (`@nexus/core/diff`) |
+| History and diff | done | Version history sheet from the note menu: kept versions with reason and time, an inline diff against the note now (word changes underlined), "Restore this change" per change and "Restore this version"; pending typing is saved first and the restore names its base version (409 refreshes) |
 | Focus mode | todo | Note header toggle that hides the status line and toolbar (typewriter scroll in the DOM editor) |
 | Query blocks | todo | Rendered by the editor DOM component through `/api/query` |
-| Shares and share dialog | todo | Note menu → share sheet: create/revoke public links, then the OS share sheet with the URL |
+| Shares and share dialog | done | Share sheet from the note menu: expiry (never, 1, 7, 30 days), create, the URL handed to the OS share sheet and shown once with Copy, active links with Revoke |
 | Tab groups | todo | Recent-notes switcher (long-press the Notes tab or a header button); split view on tablets |
-| Templates and template picker | todo | "New from template" in the New menu; picker sheet listing the templates folder |
-| Bookmarks | todo | Bookmarks section at the top of the Notes root; bookmark toggle in the note menu |
+| Templates and template picker | done | "Insert template" in the note menu and "New from template" in the New menu: picker over the template folder with fuzzy find; `{{title}}`, `{{date}}`, `{{time}}` filled in, frontmatter merged (`@nexus/core/templates`). Folder and date/time formats read from the `nexus-templates` preference (defaults until a Settings screen edits them) |
+| Bookmarks | partial | Bookmark / Remove bookmark in the note menu; Bookmarks section at the top of the Notes root (long press removes); live events refresh it. Todo: reordering (the web drag order is kept and shown) |
 | AI chat sidebar with proposals | todo | Root-stack chat screen (BYOK key from Settings), proposals rendered as diff cards using the compare sheet's rows |
 
 Native-only, planned after parity: share extension (send text, links and images to a note),
