@@ -4,7 +4,7 @@ import type { NoteDetail } from "@/api/types";
 import type { ConflictChoice } from "./conflicts";
 import type { Base, SaveResult } from "./save";
 
-export type SaveState = "saved" | "unsaved" | "saving" | "offline" | "conflict" | "error" | "signed-out";
+export type SaveState = "saved" | "unsaved" | "saving" | "queued" | "offline" | "conflict" | "error" | "signed-out";
 
 export type SessionDeps = {
   save: (id: string, content: string, base: Base) => Promise<SaveResult>;
@@ -22,8 +22,9 @@ export const AUTOSAVE_MS = 800;
 /**
  * Autosave for one open note, with the web workspace's rules: every save names the version it
  * was based on; a version from elsewhere (409, or a live event while typing) merges line by line
- * when it can and otherwise waits for the user; unsaved text is never dropped (offline it waits
- * for the connection; phase 3 queues it in SQLite). Plain TypeScript, no React, so it is unit tested.
+ * when it can and otherwise waits for the user; unsaved text is never dropped (offline the
+ * local-first repository keeps it in the SQLite outbox and answers "queued"; the base stays the
+ * server version until the outbox has sent it). Plain TypeScript, no React, so it is unit tested.
  */
 export class NoteSession {
   private base: Base;
@@ -88,6 +89,13 @@ export class NoteSession {
       try {
         const r = await this.deps.save(this.id, sent, from);
         if (r.status === "conflict") return this.conflict(r.theirs);
+        if (r.status === "queued") {
+          // On the device, not on the server yet: the base does not move.
+          this.dirty = this.mine !== sent;
+          this.set(this.dirty ? "unsaved" : "queued");
+          if (this.dirty) this.schedule();
+          return;
+        }
         let now = this.mine;
         if (r.status === "merged") {
           // Typing that happened during the save goes on top of the merged text.
@@ -117,6 +125,14 @@ export class NoteSession {
   remote(note: Pick<NoteDetail, "content" | "updatedAt">) {
     if (note.updatedAt === this.base.updatedAt || this.inFlight) return;
     const theirs = { content: note.content, updatedAt: note.updatedAt };
+    if (note.content === this.mine) {
+      // The server now has this very text (the outbox sent it, or another device typed the same).
+      this.base = theirs;
+      this.dirty = false;
+      this.deps.onSaved(theirs);
+      if (this.state === "queued" || this.state === "offline" || this.state === "unsaved") this.set("saved");
+      return;
+    }
     if (note.content === this.base.content) {
       this.base = theirs;
       return;
@@ -135,6 +151,18 @@ export class NoteSession {
     this.deps.setDoc(merged);
     this.deps.onMerged();
     this.schedule();
+  }
+
+  /**
+   * An edit from this device that the outbox could not merge while syncing: the server held it
+   * as a conflict. Show the user's text and ask, as for a conflict while typing.
+   */
+  restoreConflict(mine: string, theirs: Base) {
+    if (this.conflicted) return;
+    this.mine = mine;
+    this.dirty = true;
+    this.deps.setDoc(mine);
+    this.conflict(theirs);
   }
 
   private conflict(theirs: Base) {

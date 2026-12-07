@@ -9,6 +9,7 @@ const LABEL: Record<SaveState, string> = {
   saved: "Saved",
   unsaved: "Edited",
   saving: "Saving…",
+  queued: "Saved on this device · syncs when online",
   offline: "Offline · will save when connected",
   conflict: "Changed elsewhere · Compare",
   error: "Couldn’t save · will retry",
@@ -22,7 +23,7 @@ const LABEL: Record<SaveState, string> = {
 export function SaveStatus({ state, folder, noteId }: { state: SaveState; folder: string; noteId: string }) {
   const { colors } = useTheme();
   const bad = state === "error" || state === "conflict" || state === "signed-out";
-  const dot = bad ? colors.negative : state === "offline" ? colors.markInk : state === "saved" ? colors.accent : colors.fog;
+  const dot = bad ? colors.negative : state === "offline" || state === "queued" ? colors.markInk : state === "saved" ? colors.accent : colors.fog;
   const body = (
     <View style={[styles.row, { borderBottomColor: colors.hairline }]}>
       {folder ? (

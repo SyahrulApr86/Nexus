@@ -14,6 +14,7 @@ import { EntryRow, type EntryAction } from "./entry-row";
 import { Icon } from "./icon";
 import { EmptyState, ErrorState, LoadingState } from "./states";
 import { Text } from "./text";
+import { SyncBanner } from "./sync-banner";
 import { VaultButton } from "./vault-button";
 
 const keyOf = (e: FolderEntry) => (e.kind === "folder" ? `d:${e.path}` : `n:${e.note.id}`);
@@ -106,11 +107,12 @@ export function NoteBrowser({ folder }: { folder: string }) {
   );
 
   if (tree.isPending) return (<>{header}<LoadingState label="Loading notes" /></>);
-  if (tree.isError) return (<>{header}<ErrorState message={tree.error.message} onRetry={() => void tree.refetch()} /></>);
+  if (tree.isError) return (<>{header}<SyncBanner /><ErrorState message={tree.error.message} onRetry={() => void tree.refetch()} /></>);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.frame }]}>
       {header}
+      <SyncBanner />
       <FlashList
         data={entries}
         keyExtractor={keyOf}

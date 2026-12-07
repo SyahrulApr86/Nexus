@@ -12,6 +12,7 @@ import { Text } from "@/components/text";
 import { useSearch } from "@/data/hooks";
 import { parentOf } from "@/lib/tree";
 import { space, touch } from "@/theme/tokens";
+import type { LocalSearchResult } from "@/data/local/repository";
 import { useTheme } from "@/theme/theme";
 
 const SORTS: { id: SearchSort; title: string }[] = [
@@ -93,6 +94,7 @@ export default function SearchScreen() {
               {r.hits.length}
               {r.hasMore ? "+" : ""} {r.hits.length === 1 ? "match" : "matches"}
               {r.fuzzy ? " · close spellings" : ""}
+              {(r as LocalSearchResult).local ? " · searched on this device (offline)" : ""}
             </Text>
             {r.suggestion ? (
               <Pressable accessibilityRole="button" onPress={() => setInput(r.suggestion!)} hitSlop={8}>
