@@ -1,0 +1,82 @@
+import { Stack, ThemeProvider as NavigationThemeProvider } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
+import { StyleSheet } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardProvider } from "react-native-keyboard-controller";
+import { AuthProvider, useAuth } from "@/auth/auth";
+import { DataProvider } from "@/data/provider";
+import { useLiveSync } from "@/live/use-live-sync";
+import { useAppFonts } from "@/theme/fonts";
+import { headerOptions, navigationTheme } from "@/theme/navigation";
+import { ThemeProvider, useTheme } from "@/theme/theme";
+
+void SplashScreen.preventAutoHideAsync();
+
+export default function RootLayout() {
+  const fontsReady = useAppFonts();
+  if (!fontsReady) return null;
+  return (
+    <GestureHandlerRootView style={styles.root}>
+      <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
+        <ThemeProvider>
+          <AuthProvider>
+            <DataProvider>
+              <RootStack />
+            </DataProvider>
+          </AuthProvider>
+        </ThemeProvider>
+      </KeyboardProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+function LiveSync() {
+  useLiveSync();
+  return null;
+}
+
+function RootStack() {
+  const { colors, scheme } = useTheme();
+  const { user, pending } = useAuth();
+
+  useEffect(() => {
+    if (!pending) void SplashScreen.hideAsync();
+  }, [pending]);
+  if (pending) return null;
+
+  const sheet = {
+    presentation: "formSheet" as const,
+    sheetGrabberVisible: true,
+    sheetAllowedDetents: [0.6, 1],
+    sheetCornerRadius: 16,
+    contentStyle: { backgroundColor: colors.raised },
+    headerStyle: { backgroundColor: colors.raised },
+  };
+
+  return (
+    <NavigationThemeProvider value={navigationTheme(colors, scheme)}>
+      <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+      {user ? <LiveSync /> : null}
+      <Stack screenOptions={headerOptions(colors)}>
+        <Stack.Protected guard={!user}>
+          <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Screen name="server" options={{ ...sheet, title: "Server" }} />
+        <Stack.Protected guard={!!user}>
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="note/[id]" options={{ title: "" }} />
+          <Stack.Screen name="backlinks/[id]" options={{ ...sheet, title: "Linked mentions" }} />
+          <Stack.Screen name="properties/[id]" options={{ ...sheet, title: "Properties" }} />
+          <Stack.Screen name="conflict/[id]" options={{ ...sheet, sheetAllowedDetents: [1], title: "Compare versions" }} />
+          <Stack.Screen name="vaults" options={{ ...sheet, title: "Vaults" }} />
+          <Stack.Screen name="name" options={{ ...sheet, sheetAllowedDetents: "fitToContents", title: "" }} />
+          <Stack.Screen name="move" options={{ ...sheet, title: "Move to" }} />
+        </Stack.Protected>
+      </Stack>
+    </NavigationThemeProvider>
+  );
+}
+
+const styles = StyleSheet.create({ root: { flex: 1 } });
