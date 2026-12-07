@@ -30,3 +30,30 @@ describe("sign-up enumeration protection", () => {
     expect(SIGNUP_DONE).toMatch(/If you already had a vault/);
   });
 });
+
+describe("native app sign-in", () => {
+  it("trusts only the app's own nexus:// scheme, never Expo Go's exp:// in production", () => {
+    const opts = authOptions();
+    expect(opts.trustedOrigins).toEqual(["nexus://"]);
+  });
+});
+
+describe("nativeAppOrigin", () => {
+  it("sets Origin from expo-origin on the request itself, keeping its body readable", async () => {
+    const { nativeAppOrigin } = await import("@/lib/auth");
+    const req = new Request("http://localhost/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "expo-origin": "nexus://", "content-type": "application/json" },
+      body: "{}",
+    });
+    const out = await nativeAppOrigin().onRequest(req);
+    expect(out?.request.headers.get("origin")).toBe("nexus://");
+    expect(await out?.request.text()).toBe("{}");
+  });
+
+  it("leaves a browser request (with its own Origin) alone", async () => {
+    const { nativeAppOrigin } = await import("@/lib/auth");
+    const req = new Request("http://localhost/x", { headers: { origin: "http://localhost", "expo-origin": "evil://" } });
+    expect(await nativeAppOrigin().onRequest(req)).toBeUndefined();
+  });
+});

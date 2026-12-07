@@ -1,5 +1,5 @@
 import "server-only";
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { getDb } from "@/db";
@@ -42,8 +42,45 @@ export function trustedProxies(value = process.env.NEXUS_TRUSTED_PROXIES): strin
     .filter(Boolean);
 }
 
+/**
+ * Origins the native app (apps/mobile) signs in from. Its fetch sends no Origin; the Expo client
+ * sends `expo-origin: nexus://` instead, which nativeAppOrigin() below turns into the Origin that Better
+ * Auth checks against this list. Only the app's own scheme: no exp:// in production.
+ */
+export const MOBILE_ORIGINS = ["nexus://"];
+
+/**
+ * The email-and-password half of `@better-auth/expo`'s server plugin: a request with no Origin
+ * (React Native's fetch sends none) takes the `expo-origin` header the Expo client sends as its
+ * Origin, so Better Auth checks it against trustedOrigins like any other. Kept here instead of
+ * depending on that package, whose peer dependencies would pull the Expo SDK into the server's
+ * production graph. Switch to the official plugin if social (OAuth) sign-in is ever added: its
+ * authorization proxy is what that flow needs.
+ */
+export function nativeAppOrigin() {
+  return {
+    id: "native-app-origin",
+    async onRequest(request: Request) {
+      if (request.headers.get("origin")) return;
+      const appOrigin = request.headers.get("expo-origin");
+      if (!appOrigin) return;
+      // Same as the official plugin: change the header in place when the headers are mutable (Next's
+      // request), and only rebuild the request when they are not (new Request(request) fails there).
+      try {
+        request.headers.set("origin", appOrigin);
+        return { request };
+      } catch {
+        const headers = new Headers(request.headers);
+        headers.set("origin", appOrigin);
+        return { request: new Request(request, { headers }) };
+      }
+    },
+  } satisfies BetterAuthPlugin;
+}
+
 export function authOptions() {
   return {
+    trustedOrigins: MOBILE_ORIGINS,
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
@@ -83,7 +120,7 @@ function create() {
       },
     }),
     ...authOptions(),
-    plugins: [nextCookies()], // must stay last
+    plugins: [nativeAppOrigin(), nextCookies()], // nextCookies must stay last
   });
 }
 

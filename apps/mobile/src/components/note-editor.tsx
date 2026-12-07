@@ -1,0 +1,240 @@
+import { MenuView } from "@react-native-menu/menu";
+import { router, Stack } from "expo-router";
+import { Ellipsis, Link as LinkIcon, ListTree } from "lucide-react-native";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native";
+import type { NoteDetail } from "@/api/types";
+import { useNote, useTree, useTreeActions } from "@/data/hooks";
+import { useData } from "@/data/provider";
+import { useNoteSession } from "@/data/use-note-session";
+import type { EditorCommand, EditorHandle, EditorTheme } from "@/editor/bridge";
+import { MAX_LINK_SUGGESTIONS } from "@/editor/bridge";
+import NoteEditorDom from "@/editor/note-editor.dom";
+import { EditorToolbar } from "@/editor/toolbar";
+import { confirm, notify } from "@/lib/confirm";
+import { haptic } from "@/lib/haptics";
+import { parentOf } from "@/lib/tree";
+import { space, touch } from "@/theme/tokens";
+import { useTheme } from "@/theme/theme";
+import { Icon } from "./icon";
+import { SaveStatus } from "./save-status";
+import { ErrorState, LoadingState } from "./states";
+import { Text } from "./text";
+
+/**
+ * One note, open for reading and writing. Shared by the pushed note screen and the Today tab.
+ * `title`: a fixed header title (Today); otherwise the note's name.
+ */
+export function NoteEditor({ id, title }: { id: string; title?: string }) {
+  const note = useNote(id);
+  if (note.isPending) return (<><Stack.Screen options={{ title: title ?? "" }} /><LoadingState label="Opening note" /></>);
+  if (note.isError || !note.data)
+    return (
+      <>
+        <Stack.Screen options={{ title: title ?? "" }} />
+        <ErrorState message={note.error?.message ?? "This note is gone."} onRetry={() => void note.refetch()} />
+      </>
+    );
+  // Keyed by id: another note gets a fresh session and editor, never this one's unsaved text.
+  return <LoadedNote key={note.data.id} note={note.data} title={title} />;
+}
+
+function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
+  const { colors, scheme } = useTheme();
+  const tree = useTree();
+  const { repo } = useData();
+  const actions = useTreeActions();
+  const editor = useRef<EditorHandle | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [mergedNotice, setMergedNotice] = useState(false);
+
+  // The DOM component's handle has no methods until its WebView has loaded: until then the text is
+  // only recorded in the session, and onReady sends it.
+  const ready = useRef(false);
+  const setDoc = useCallback((text: string) => {
+    if (ready.current && typeof editor.current?.setDoc === "function") quiet(editor.current.setDoc(text));
+  }, []);
+  const onMerged = useCallback(() => {
+    setMergedNotice(true);
+    setTimeout(() => setMergedNotice(false), 4000);
+  }, []);
+  const { state, session } = useNoteSession(n, setDoc, onMerged);
+  // Sent to the editor once: later text goes through setDoc, so the WebView is not sent the whole
+  // note again on every render.
+  const [initialDoc] = useState(() => session.text);
+
+  const noteNames = useMemo(() => {
+    const notes = tree.data?.notes ?? [];
+    const sorted = [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return [...new Set(sorted.map((x) => x.name))].slice(0, MAX_LINK_SUGGESTIONS);
+  }, [tree.data]);
+
+  const editorTheme = useMemo<EditorTheme>(
+    () => ({
+      scheme,
+      background: colors.sheet,
+      text: colors.text,
+      slate: colors.slate,
+      fog: colors.fog,
+      accent: colors.accent,
+      accentInk: colors.accentInk,
+      markInk: colors.markInk,
+      highlight: colors.highlight,
+      hairline: colors.hairline,
+      raised: colors.raised,
+      active: colors.active,
+      fontScale: Math.min(PixelRatio.getFontScale(), 2),
+    }),
+    [colors, scheme],
+  );
+
+  const openLink = useCallback(
+    async (target: string) => {
+      try {
+        await session.saveNow();
+        const found = await repo.resolve(target);
+        if (found) return router.push({ pathname: "/note/[id]", params: { id: found.id } });
+        const ok = await confirm({ title: `Create “${target}”?`, body: "No note has this name yet.", confirm: "Create note" });
+        if (!ok) return;
+        const created = await repo.resolve(target, true);
+        if (created) {
+          haptic.success();
+          router.push({ pathname: "/note/[id]", params: { id: created.id } });
+        }
+      } catch (e) {
+        notify("Couldn’t open the link", e instanceof Error ? e.message : undefined);
+      }
+    },
+    [repo, session],
+  );
+
+  const onCommand = useCallback((c: EditorCommand) => {
+    if (typeof editor.current?.exec === "function") quiet(editor.current.exec(c));
+  }, []);
+  const onReady = useCallback(async () => {
+    ready.current = true;
+    if (session.text !== initialDoc && typeof editor.current?.setDoc === "function") quiet(editor.current.setDoc(session.text));
+  }, [session, initialDoc]);
+  const backlinks = n.backlinks.length;
+
+  const more = (
+    <MenuView
+      title={n.name}
+      themeVariant={scheme}
+      actions={[
+        { id: "rename", title: "Rename", image: Platform.select({ ios: "pencil", default: undefined }) },
+        { id: "move", title: "Move to…", image: Platform.select({ ios: "folder", default: undefined }) },
+        { id: "delete", title: "Delete", attributes: { destructive: true }, image: Platform.select({ ios: "trash", default: undefined }) },
+      ]}
+      onPressAction={async ({ nativeEvent }) => {
+        await session.saveNow();
+        if (nativeEvent.event === "rename") router.push({ pathname: "/name", params: { mode: "rename-note", id: n.id, path: n.path } });
+        else if (nativeEvent.event === "move") router.push({ pathname: "/move", params: { kind: "note", id: n.id, path: n.path } });
+        else if (nativeEvent.event === "delete") {
+          haptic.warning();
+          if (await confirm({ title: `Delete “${n.name}”?`, confirm: "Delete note", danger: true }))
+            actions.remove.mutate(n.id, { onSuccess: () => router.back(), onError: (e) => notify("Couldn’t delete the note", e.message) });
+        }
+      }}
+    >
+      <HeaderButton label="More actions" icon={Ellipsis} />
+    </MenuView>
+  );
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.sheet }]}>
+      <Stack.Screen
+        options={{
+          title: title ?? n.name,
+          headerRight: () => (
+            <View style={styles.headerActions}>
+              <HeaderButton
+                label={`Linked mentions, ${backlinks}`}
+                icon={LinkIcon}
+                badge={backlinks}
+                onPress={() => router.push({ pathname: "/backlinks/[id]", params: { id: n.id } })}
+              />
+              <HeaderButton label="Properties" icon={ListTree} onPress={() => router.push({ pathname: "/properties/[id]", params: { id: n.id } })} />
+              {more}
+            </View>
+          ),
+        }}
+      />
+      <SaveStatus state={state} folder={parentOf(n.path)} noteId={n.id} />
+      {mergedNotice ? (
+        <View style={[styles.notice, { backgroundColor: colors.raised, borderColor: colors.mist }]} accessibilityLiveRegion="polite">
+          <View style={[styles.noticeDot, { backgroundColor: colors.accent }]} />
+          <Text variant="label">Merged a change made elsewhere</Text>
+        </View>
+      ) : null}
+      <View style={styles.editor}>
+        <NoteEditorDom
+          ref={editor as never}
+          initialDoc={initialDoc}
+          noteNames={noteNames}
+          theme={editorTheme}
+          onChange={async (text) => session.change(text)}
+          onOpenLink={openLink}
+          onFocusChange={async (f) => setFocused(f)}
+          onReady={onReady}
+          dom={{
+            style: { flex: 1, backgroundColor: colors.sheet },
+            containerStyle: { flex: 1 },
+            keyboardDisplayRequiresUserAction: false,
+            hideKeyboardAccessoryView: true,
+            textZoom: 100,
+            overScrollMode: "never",
+          }}
+        />
+      </View>
+      <EditorToolbar visible={focused} onCommand={onCommand} />
+    </View>
+  );
+}
+
+/**
+ * Bridge calls return a promise that rejects when the WebView is gone (the screen is closing);
+ * nothing is lost then, the session holds the text.
+ */
+function quiet(result: unknown) {
+  if (result && typeof (result as Promise<unknown>).catch === "function") (result as Promise<unknown>).catch(() => undefined);
+}
+
+function HeaderButton({ label, icon, onPress, badge }: { label: string; icon: typeof LinkIcon; onPress?: () => void; badge?: number }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4} style={styles.headerButton}>
+      <Icon icon={icon} size={21} tone="accentInk" />
+      {badge ? (
+        <View style={[styles.badge, { backgroundColor: colors.accentWash }]}>
+          <Text variant="meta" tone="accentInk" style={styles.badgeText} maxFontSizeMultiplier={1.2}>
+            {badge > 99 ? "99+" : badge}
+          </Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  editor: { flex: 1 },
+  headerActions: { flexDirection: "row", alignItems: "center" },
+  headerButton: { minWidth: touch.min - 4, minHeight: touch.min, alignItems: "center", justifyContent: "center" },
+  badge: { position: "absolute", top: 4, right: 0, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, alignItems: "center", justifyContent: "center" },
+  badgeText: { fontSize: 10, lineHeight: 14, fontVariant: ["tabular-nums"] },
+  notice: {
+    position: "absolute",
+    top: 40,
+    alignSelf: "center",
+    zIndex: 2,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[2],
+    paddingHorizontal: space[4],
+    paddingVertical: space[2],
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  noticeDot: { width: 6, height: 6, borderRadius: 3 },
+});
