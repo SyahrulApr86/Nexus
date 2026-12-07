@@ -14,7 +14,7 @@ import { typewriter } from "@nexus/editor/focus/typewriter";
 import { livePreview } from "@nexus/editor/live-preview";
 import { createAttachmentLookup, kindOf, type AttachmentLookup, type AttachmentRef } from "@nexus/editor/markdown/attachments";
 import { hydrateEmbeds } from "@nexus/editor/markdown/embeds-client";
-import { renderMath } from "@nexus/editor/markdown/math-client";
+import { configureMath, renderMath } from "@nexus/editor/markdown/math-client";
 import { renderMermaid } from "@nexus/editor/markdown/mermaid-client";
 import { renderMarkdown } from "@nexus/editor/markdown/render";
 import { toggleTaskAt } from "@nexus/editor/markdown/tasks";
@@ -314,6 +314,8 @@ export default function NoteEditor(props: Props) {
       saveNote: (id, content, updatedAt) => live.current.saveNote(id, content, updatedAt),
     });
     defineQueryElement();
+    // MathML: drawn by the WebView itself, so KaTeX's stylesheet and fonts are not needed.
+    configureMath({ output: "mathml" });
 
     const completeLinks = (ctx: CompletionContext) => {
       const m = ctx.matchBefore(/\[\[[^\]\n|#]*/);
