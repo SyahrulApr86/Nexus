@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { FullNote, SearchSort } from "@/core-pending/api-types";
+import type { NoteDetail, SearchSort } from "@/api/types";
 import { keys } from "./keys";
 import { useData } from "./provider";
 
@@ -35,7 +35,7 @@ export function useVaults() {
   return useQuery({ queryKey: keys.vaults(), queryFn: () => repo.vaults() });
 }
 
-/** Tree-changing actions: each refreshes the tree (and the vault list's note counts) when it settles. */
+/** NoteTree-changing actions: each refreshes the tree (and the vault list's note counts) when it settles. */
 export function useTreeActions() {
   const { repo, vault } = useData();
   const qc = useQueryClient();
@@ -73,8 +73,8 @@ export function useNoteCache() {
   const { vault } = useData();
   const qc = useQueryClient();
   return {
-    update: (id: string, patch: Partial<FullNote>) =>
-      qc.setQueryData<FullNote>(keys.note(vault, id), (old) => (old ? { ...old, ...patch } : old)),
+    update: (id: string, patch: Partial<NoteDetail>) =>
+      qc.setQueryData<NoteDetail>(keys.note(vault, id), (old) => (old ? { ...old, ...patch } : old)),
     invalidate: (id: string) => qc.invalidateQueries({ queryKey: keys.note(vault, id) }),
   };
 }

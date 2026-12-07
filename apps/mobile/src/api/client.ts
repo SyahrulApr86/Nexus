@@ -1,13 +1,13 @@
 import type {
-  FullNote,
-  NoteRef,
+  NoteDetail,
+  CreatedNote,
   SearchOptions,
   SearchResult,
   TagCount,
-  Tree,
+  NoteTree,
   VaultSummary,
-} from "@/core-pending/api-types";
-import { VAULT_HEADER } from "@/core-pending/api-types";
+} from "@/api/types";
+import { VAULT_HEADER } from "@/api/types";
 
 /**
  * The Nexus HTTP API as the phone uses it: the same endpoints and shapes as the web workspace
@@ -75,9 +75,9 @@ export function createApi(config: ApiConfig) {
   }
 
   return {
-    tree: () => req<Tree>("/api/notes"),
-    get: (id: string) => req<FullNote>(`/api/notes/${encodeURIComponent(id)}`),
-    create: (path: string, content = "") => req<NoteRef>("/api/notes", { method: "POST", body: { path, content } }),
+    tree: () => req<NoteTree>("/api/notes"),
+    get: (id: string) => req<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`),
+    create: (path: string, content = "") => req<CreatedNote>("/api/notes", { method: "POST", body: { path, content } }),
     /** `baseUpdatedAt`: the server version this text is based on; a newer one answers 409. */
     save: (id: string, content: string, baseUpdatedAt?: string) =>
       req<{ id: string; updatedAt: string }>(`/api/notes/${encodeURIComponent(id)}`, {
@@ -85,10 +85,10 @@ export function createApi(config: ApiConfig) {
         body: { content, baseUpdatedAt },
       }),
     rename: (id: string, path: string) =>
-      req<NoteRef & { updatedLinks: number }>(`/api/notes/${encodeURIComponent(id)}`, { method: "PATCH", body: { path } }),
+      req<CreatedNote & { updatedLinks: number }>(`/api/notes/${encodeURIComponent(id)}`, { method: "PATCH", body: { path } }),
     remove: (id: string) => req<unknown>(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" }),
     resolve: (target: string, create = false) =>
-      req<Partial<NoteRef> & { id: string | null; created?: boolean }>("/api/resolve", {
+      req<Partial<CreatedNote> & { id: string | null; created?: boolean }>("/api/resolve", {
         method: "POST",
         body: { target, create },
       }),
@@ -101,6 +101,7 @@ export function createApi(config: ApiConfig) {
       return {
         hits: (r.hits ?? []).map((h) => ({ ...h, snippets: h.snippets ?? (h.snippet ? [h.snippet] : []) })),
         hasMore: !!r.hasMore,
+        capped: !!r.capped,
         suggestion: r.suggestion || null,
         fuzzy: !!r.fuzzy,
         terms: Array.isArray(r.terms) ? r.terms : [],

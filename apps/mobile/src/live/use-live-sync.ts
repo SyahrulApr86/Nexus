@@ -3,7 +3,7 @@ import { fetch as streamingFetch } from "expo/fetch";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/auth/auth";
-import type { VaultChange } from "@/core-pending/api-types";
+import type { VaultChange } from "@/api/types";
 import { keys } from "@/data/keys";
 import { useData } from "@/data/provider";
 import { planChanges } from "./plan";

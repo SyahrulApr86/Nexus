@@ -1,6 +1,6 @@
 import { ApiError } from "@/api/client";
-import type { ConflictNote } from "@/core-pending/api-types";
-import { merge3 } from "@/core-pending/merge3";
+import type { NoteConflict } from "@/api/types";
+import { merge3 } from "@nexus/core/merge3";
 
 export type Base = { content: string; updatedAt: string };
 export type SaveResult =
@@ -21,7 +21,7 @@ export async function saveWithMerge(save: SaveFn, id: string, mine: string, base
     return { status: "saved", content: mine, updatedAt: r.updatedAt };
   } catch (err) {
     if (!(err instanceof ApiError) || err.status !== 409) throw err;
-    const note = (err.data as { note?: ConflictNote } | undefined)?.note;
+    const note = (err.data as Partial<NoteConflict> | undefined)?.note;
     if (!note) throw err;
     const theirs = { content: note.content, updatedAt: note.updatedAt };
     const merged = merge3(base.content, mine, theirs.content);

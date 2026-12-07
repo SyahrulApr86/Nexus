@@ -1,5 +1,5 @@
 import { planChanges } from "@/live/plan";
-import type { VaultChange } from "@/core-pending/api-types";
+import type { VaultChange } from "@/api/types";
 
 const v = "11111111-1111-4111-8111-111111111111";
 const c = (p: Partial<VaultChange>): VaultChange => ({ vaultId: v, entity: "note", op: "update", id: "n1", ...p });

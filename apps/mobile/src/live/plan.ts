@@ -1,4 +1,4 @@
-import type { VaultChange } from "@/core-pending/api-types";
+import type { VaultChange } from "@/api/types";
 
 export type LivePlan = { tree: boolean; notes: string[]; removed: string[] };
 

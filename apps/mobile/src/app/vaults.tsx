@@ -5,7 +5,7 @@ import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { Icon } from "@/components/icon";
 import { ErrorState, LoadingState } from "@/components/states";
 import { Text } from "@/components/text";
-import type { VaultSummary } from "@/core-pending/api-types";
+import type { VaultSummary } from "@/api/types";
 import { useVaults } from "@/data/hooks";
 import { useActiveVault, vaultStore } from "@/data/vault-store";
 import { haptic } from "@/lib/haptics";

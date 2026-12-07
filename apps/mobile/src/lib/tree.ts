@@ -1,8 +1,8 @@
-import type { Tree, TreeNote } from "@/core-pending/api-types";
+import type { NoteTree, NoteListItem } from "@/api/types";
 
 export type FolderEntry =
   | { kind: "folder"; path: string; name: string; noteCount: number }
-  | { kind: "note"; note: TreeNote };
+  | { kind: "note"; note: NoteListItem };
 
 export const parentOf = (path: string) => {
   const i = path.lastIndexOf("/");
@@ -18,10 +18,10 @@ const byName = new Intl.Collator(undefined, { sensitivity: "base", numeric: true
  * name order the way a file manager sorts (case-insensitive, numbers by value). A folder that
  * exists only because a note path runs through it is listed too.
  */
-export function folderEntries(tree: Tree, folder: string): FolderEntry[] {
+export function folderEntries(tree: NoteTree, folder: string): FolderEntry[] {
   const prefix = folder ? `${folder}/` : "";
   const counts = new Map<string, number>();
-  const notes: TreeNote[] = [];
+  const notes: NoteListItem[] = [];
   const touch = (name: string) => {
     if (!counts.has(name)) counts.set(name, 0);
   };

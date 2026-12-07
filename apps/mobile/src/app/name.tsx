@@ -1,0 +1,101 @@
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { Button } from "@/components/button";
+import { Field } from "@/components/field";
+import { Text } from "@/components/text";
+import { useTreeActions } from "@/data/hooks";
+import { haptic } from "@/lib/haptics";
+import { nameProblem, renamedPath } from "@/lib/names";
+import { baseName, joinPath } from "@/lib/tree";
+import { space } from "@/theme/tokens";
+
+type Mode = "new-note" | "new-folder" | "rename-note" | "rename-folder";
+type Params = { mode: Mode; folder?: string; id?: string; path?: string };
+
+const TITLES: Record<Mode, { title: string; action: string }> = {
+  "new-note": { title: "New note", action: "Create note" },
+  "new-folder": { title: "New folder", action: "Create folder" },
+  "rename-note": { title: "Rename note", action: "Rename" },
+  "rename-folder": { title: "Rename folder", action: "Rename" },
+};
+
+/** One sheet for naming things: new note, new folder, rename. Renaming rewrites links to the note on the server. */
+export default function NameSheet() {
+  const { mode, folder = "", id, path = "" } = useLocalSearchParams<Params>();
+  const actions = useTreeActions();
+  const renaming = mode === "rename-note" || mode === "rename-folder";
+  const [name, setName] = useState(renaming ? baseName(path) : "");
+  const [error, setError] = useState<string | null>(null);
+  const t = TITLES[mode] ?? TITLES["new-note"];
+  const busy = Object.values(actions).some((m) => m.isPending);
+
+  const submit = () => {
+    const problem = nameProblem(name);
+    if (problem) return setError(problem);
+    const fail = (e: Error) => setError(e.message);
+    if (mode === "new-note")
+      return actions.create.mutate(
+        { path: joinPath(folder, name.trim()) },
+        {
+          onSuccess: (n) => {
+            haptic.success();
+            router.dismiss();
+            router.push({ pathname: "/note/[id]", params: { id: n.id } });
+          },
+          onError: fail,
+        },
+      );
+    if (mode === "new-folder")
+      return actions.mkdir.mutate(joinPath(folder, name.trim()), {
+        onSuccess: () => {
+          haptic.success();
+          router.back();
+        },
+        onError: fail,
+      });
+    const to = renamedPath(path, name);
+    if (to === path) return router.back();
+    if (mode === "rename-note" && id)
+      return actions.rename.mutate({ id, path: to }, { onSuccess: () => router.back(), onError: fail });
+    if (mode === "rename-folder") actions.mvdir.mutate({ from: path, to }, { onSuccess: () => router.back(), onError: fail });
+  };
+
+  return (
+    <KeyboardAwareScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Stack.Screen options={{ title: t.title }} />
+      {folder && !renaming ? (
+        <Text variant="meta" tone="fog">
+          In {folder}
+        </Text>
+      ) : null}
+      <Field
+        label={mode.endsWith("folder") ? "Folder name" : "Note name"}
+        value={name}
+        onChangeText={(v) => {
+          setName(v);
+          setError(null);
+        }}
+        autoFocus
+        selectTextOnFocus={renaming}
+        returnKeyType="done"
+        onSubmitEditing={submit}
+        error={error}
+      />
+      {mode === "rename-note" ? (
+        <Text variant="meta" tone="fog">
+          Links to this note are updated to the new name.
+        </Text>
+      ) : null}
+      <View style={styles.actions}>
+        <Button label={t.action} variant="primary" onPress={submit} busy={busy} />
+      </View>
+    </KeyboardAwareScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: space[5], gap: space[3] },
+  actions: { marginTop: space[2] },
+});

@@ -1,5 +1,5 @@
 import type { Api } from "@/api/client";
-import type { FullNote, NoteRef, SearchOptions, SearchResult, Tree, VaultSummary } from "@/core-pending/api-types";
+import type { NoteDetail, CreatedNote, SearchOptions, SearchResult, NoteTree, VaultSummary } from "@/api/types";
 import { saveWithMerge, type Base, type SaveResult } from "./save";
 
 /**
@@ -9,19 +9,19 @@ import { saveWithMerge, type Base, type SaveResult } from "./save";
  * hooks do not change when offline support lands. See apps/mobile/README.md, "Data layer".
  */
 export interface NotesRepository {
-  tree(): Promise<Tree>;
-  note(id: string): Promise<FullNote>;
+  tree(): Promise<NoteTree>;
+  note(id: string): Promise<NoteDetail>;
   save(id: string, content: string, base: Base): Promise<SaveResult>;
   /** Saves without a base version: the user chose to keep this text over the other version. */
   overwrite(id: string, content: string): Promise<{ updatedAt: string }>;
-  create(path: string, content?: string): Promise<NoteRef>;
-  rename(id: string, path: string): Promise<NoteRef>;
+  create(path: string, content?: string): Promise<CreatedNote>;
+  rename(id: string, path: string): Promise<CreatedNote>;
   remove(id: string): Promise<void>;
   mkdir(path: string): Promise<void>;
   mvdir(from: string, to: string): Promise<void>;
   rmdir(path: string): Promise<void>;
   /** A [[link]] target to a note id; `create` makes the note when it does not exist. */
-  resolve(target: string, create?: boolean): Promise<NoteRef | null>;
+  resolve(target: string, create?: boolean): Promise<CreatedNote | null>;
   search(q: string, opts?: SearchOptions): Promise<SearchResult>;
   vaults(): Promise<VaultSummary[]>;
 }

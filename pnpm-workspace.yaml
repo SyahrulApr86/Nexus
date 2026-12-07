@@ -1,4 +1,5 @@
-# Workspace: the web app and collab service (apps/web), shared pure TypeScript (packages/core).
+# Workspace: the web app and collab service (apps/web), the native app (apps/mobile), shared pure
+# TypeScript (packages/core).
 packages:
   - 'apps/*'
   - 'packages/*'
@@ -28,3 +29,6 @@ trustPolicyExclude:
 # Security floors for transitive dependencies (pnpm audit, high): mermaid's dompurify.
 overrides:
   dompurify: '>=3.5.0'
+  # The Expo CLI's cross-spawn (apps/mobile); it also reaches the web graph through drizzle-orm's
+  # optional expo-sqlite peer, which pnpm resolves from the workspace.
+  cross-spawn: '>=7.1.1 <8'
