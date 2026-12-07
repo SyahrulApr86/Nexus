@@ -75,6 +75,8 @@ function RootStack() {
           <Stack.Screen name="name" options={{ ...sheet, sheetAllowedDetents: "fitToContents", title: "" }} />
           <Stack.Screen name="move" options={{ ...sheet, title: "Move to" }} />
           <Stack.Screen name="dev-checks" options={{ title: "Core self-check" }} />
+          {/* app-screens track */}
+          <Stack.Screen name="calendar" options={{ ...sheet, title: "Calendar" }} />
         </Stack.Protected>
       </Stack>
     </NavigationThemeProvider>

@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet } from "react-native";
 import { useAuth } from "@/auth/auth";
 import { Section, SettingsRow } from "@/components/settings-row";
 import { useVaults } from "@/data/hooks";
+import { usePreferences } from "@/data/preferences";
 import { useActiveVault } from "@/data/vault-store";
 import { confirm } from "@/lib/confirm";
 import { space } from "@/theme/tokens";
@@ -19,6 +20,7 @@ export default function SettingsScreen() {
   const { colors, choice, setChoice } = useTheme();
   const { user, serverUrl, signOut } = useAuth();
   const vaults = useVaults();
+  const prefs = usePreferences();
   const active = useActiveVault();
   const vault = vaults.data?.find((v) => (active ? v.id === active : v.isDefault));
 
@@ -34,7 +36,8 @@ export default function SettingsScreen() {
       </Section>
 
       <Section title="Vault">
-        <SettingsRow label="Current vault" value={vault?.name ?? "…"} onPress={() => router.push("/vaults")} last />
+        <SettingsRow label="Current vault" value={vault?.name ?? "…"} onPress={() => router.push("/vaults")} />
+        <SettingsRow label="Manage vaults" value="Create, export, import" onPress={() => router.push("/settings/vaults")} last />
       </Section>
 
       <Section title="Appearance">
@@ -48,6 +51,22 @@ export default function SettingsScreen() {
             last={i === THEMES.length - 1}
           />
         ))}
+      </Section>
+
+      <Section title="Writing" footer="These follow your account, so the web app and your other devices use them too.">
+        <SettingsRow label="Editor and properties" onPress={() => router.push("/settings/editor")} />
+        <SettingsRow label="Daily notes" value={prefs.daily.folder || "Vault root"} onPress={() => router.push("/settings/daily")} />
+        <SettingsRow
+          label="Files and links"
+          value={prefs.attachments.linkFormat === "wiki" ? "Wikilinks" : "Markdown"}
+          onPress={() => router.push("/settings/files")}
+          last
+        />
+      </Section>
+
+      <Section title="Assistant and integrations">
+        <SettingsRow label="AI assistant" value="Your own key" onPress={() => router.push("/settings/ai")} />
+        <SettingsRow label="MCP tokens" onPress={() => router.push("/settings/tokens")} last />
       </Section>
 
       <Section title="Server" footer="Notes are stored on this server. Point the app at your own Nexus to self-host.">

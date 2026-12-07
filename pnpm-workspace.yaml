@@ -8,6 +8,7 @@ packages:
 # @prisma/client and better-sqlite3 are unused optional peers of better-auth,
 # and esbuild (drizzle-kit) resolves its platform binary without postinstall.
 allowBuilds:
+  '@parcel/watcher': false
   '@prisma/client': false
   better-sqlite3: false
   esbuild: false
