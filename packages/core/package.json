@@ -11,7 +11,9 @@
     "./search-query": "./src/search-query.ts",
     "./diff": "./src/diff.ts",
     "./merge3": "./src/merge3.ts",
-    "./api-types": "./src/api-types.ts"
+    "./api-types": "./src/api-types.ts",
+    "./templates": "./src/templates.ts",
+    "./attachments": "./src/attachments.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
