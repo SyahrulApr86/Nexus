@@ -1,2 +1,2 @@
-// Moved to @nexus/core/templates so the mobile app renders templates the same way.
+/** Templates moved to @nexus/core so the mobile app uses the same rules; this path stays for existing imports. */
 export * from "@nexus/core/templates";

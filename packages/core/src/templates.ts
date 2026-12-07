@@ -1,10 +1,10 @@
 /**
  * Templates, as in Obsidian's core Templates plugin: notes in a template folder whose text
  * is inserted into another note, with {{title}}, {{date}} and {{time}} filled in.
- * Pure functions only; the workspace wires them to the editor and the save path.
+ * Pure functions only, shared by the web workspace and the mobile app, which wire them to their editors.
  */
 
-import { frontmatterRange, frontmatterSource, mergeFrontmatter } from "./markdown";
+import { frontmatterRange, frontmatterSource, mergeFrontmatter } from "./markdown/frontmatter-edit";
 
 export const DEFAULT_TEMPLATE_FOLDER = "Templates";
 export const DEFAULT_DATE_FORMAT = "YYYY-MM-DD";

@@ -46,6 +46,15 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-secure-store",
     "expo-sqlite",
+    [
+      "expo-image-picker",
+      {
+        photosPermission: "Nexus adds the photos you pick to your notes.",
+        cameraPermission: "Nexus uses the camera to take photos for your notes.",
+        microphonePermission: false,
+      },
+    ],
+    "expo-document-picker",
     ["expo-font", { fonts }],
     ["expo-splash-screen", { backgroundColor: FRAME, image: "./assets/images/splash-icon.png", imageWidth: 160 }],
   ],

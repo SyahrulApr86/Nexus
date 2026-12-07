@@ -76,8 +76,17 @@ export function createApi(config: ApiConfig) {
   }
 
   return {
-    /** Any endpoint, for API modules kept in their own files (./sync.ts). */
+    /** Any endpoint, with the session, vault and error handling above, for API modules kept in their own files (./sync.ts, ./history.ts, …). */
     request: req,
+    /** For URLs the app hands to a native view (an image source): the server, session and vault headers. */
+    endpoint: async (path: string) => {
+      const headers: Record<string, string> = {};
+      const cookie = await config.cookie();
+      if (cookie) headers.Cookie = cookie;
+      const vault = config.vault();
+      if (vault) headers[VAULT_HEADER] = vault;
+      return { uri: config.baseUrl() + path, headers };
+    },
     tree: () => req<NoteTree>("/api/notes"),
     get: (id: string) => req<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`),
     create: (path: string, content = "") => req<CreatedNote>("/api/notes", { method: "POST", body: { path, content } }),

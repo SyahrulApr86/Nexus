@@ -42,6 +42,8 @@ export function useLiveSync() {
       for (const id of plan.notes) void qc.invalidateQueries({ queryKey: keys.note(vault, id) });
       for (const id of plan.removed) qc.removeQueries({ queryKey: keys.note(vault, id) });
       if (plan.tree || plan.notes.length) void qc.invalidateQueries({ queryKey: [...vaultKey, "search"] });
+      if (plan.bookmarks || plan.tree) void qc.invalidateQueries({ queryKey: keys.bookmarks(vault) });
+      if (plan.attachments) void qc.invalidateQueries({ queryKey: keys.attachments(vault) });
     };
 
     const schedule = (ms: number) => {

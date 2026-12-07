@@ -17,7 +17,8 @@
     "./offline/replay": "./src/offline/replay.ts",
     "./templates": "./src/templates.ts",
     "./daily": "./src/daily.ts",
-    "./preferences": "./src/preferences.ts"
+    "./preferences": "./src/preferences.ts",
+    "./attachments": "./src/attachments.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",

@@ -89,6 +89,18 @@ src/
     server version until the outbox has sent it, and the text the server then holds settles
     the note to "Saved".
   - A conflict the outbox held while syncing is shown with the user's text (`restoreConflict`).
+- **Changes from sheets.** Properties, templates and attachments change a note's text outside
+  the editor. They call `useNoteEdit()` (`data/note-edit.ts`): an open note (registered in
+  `data/open-notes.ts`) takes the change through `NoteSession.edit`, so the editor shows it and
+  autosave sends it (queued in the outbox offline; live, the editor applies it as the smallest
+  edit, which goes into the shared document and the collaboration service saves it). A closed
+  note is read and saved through the repository, so it queues offline too. Version history
+  restores on the server (it needs a connection and waits while edits are queued), then hands
+  the server's note to the open session.
+- **Feature APIs.** History, shares, bookmarks and attachments have their own modules in
+  `src/api/` over `api.request` (same session, vault header and errors as the core client).
+  Uploads use React Native's XMLHttpRequest: the global fetch is expo/fetch, whose FormData takes
+  Blobs only.
 
 ### Offline (local-first)
 
@@ -158,7 +170,7 @@ mode (IndexedDB plus service worker) but in SQLite:
 - **Phone.** `data/preferences.ts` (TanStack Query, optimistic patch) with the last copy in the
   key-value store, so Today has the right folder and format at start.
 - **Daily-note creation** (`lib/daily.ts`) calls the API directly (`resolve` with create, then the
-  template save). When the offline repository lands it should route through it.
+  template save). It should route through the offline repository.
 
 ### Editor bridge
 
@@ -253,23 +265,23 @@ from here.
 | Backlinks | done | Sheet from the note header (with count badge) |
 | Daily notes | done | Today tab and a calendar month sheet (dots on days with a note) open or create the day's note in the synced folder and name format, filled from the daily template ({{date}} = the note's day). Settings → Daily notes: folder, format, week start, template |
 | Vault management and export | done | Vault switcher sheet, plus Settings → Manage vaults: create, rename, delete (type the name, the web's wording), export .zip through the share sheet, import .zip/.md/.canvas from Files after a dry run that lists replacements |
-| Properties | partial | Read-only spec table, tags as chips, URLs open. Todo: editing (typed fields per property, add/remove) in the same sheet |
+| Properties | done | Properties sheet: typed fields (text, list chips, number, checkbox switch, date, date and time), add, rename, change type, remove, URLs open; the web rules from `@nexus/core/markdown` (frontmatter-edit); types picked per key sync with the web (`/api/preferences`, templates.propertyTypes). Changes go through the open note session (queued offline, into the shared document when live) |
 | Settings | done | Theme, server, account, sign out; editor and properties (template folder, date/time formats, how properties show); daily notes; files and link format; AI assistant (bring your own key: presets, test connection, model pick, zero retention, daily caps; the key is never stored on the phone); MCP tokens (create once-shown with copy, list, revoke). Daily, template and attachment settings sync with the web through `/api/preferences` |
 | Tags | done | Tag browser from the Search header: counts, nested levels (#project/alpha), filter, "All notes tagged #x" (nested included) |
 | Live preview and reader mode | done | The web app's live preview (`@nexus/editor/live-preview`) in the editor DOM component, switchable in the note menu; reading view (the web renderer, math, diagrams, embedded notes, task boxes) from the book button in the note header |
 | Offline (IndexedDB + service worker) | done | SQLite copy per user and vault, outbox replayed with `@nexus/core/offline`, batch pull, FTS5 search offline, offline/pending/conflict status line (see Offline) |
-| Attachments: upload, import, rename, move | partial | Images in notes show in the editor and reading view (`![[photo.png|300]]` sizing as on the web; bytes fetched natively and sent as data). Todo: image picker / camera / Files into `POST /api/attachments`, attachment list sheet, opening PDFs, audio and video |
+| Attachments: upload, import, rename, move | partial | Images in notes show in the editor and reading view (`![[photo.png|300]]` sizing as on the web; bytes fetched natively and sent as data). Attachments sheet (note menu): upload from Photos, Camera or Files into the folder the synced attachment settings name, embedded at the end of the note as a wikilink or markdown link (link format synced, also switchable in the sheet); list with image thumbnails, search, rename or move (links rewritten server side), copy embed link, delete. Rules shared through `@nexus/core/attachments`. Todo: import from a web link (`/api/attachments/import-url`), opening PDFs, audio and video |
 | Command palette | done | Quick switcher sheet from the Notes header: notes ranked by name then folder, commands, "Create …" for a new name. Home-screen shortcuts (new note, today, search, jump to note) via `expo-quick-actions` |
 | Graph view | todo | Root-stack screen drawn with react-native-skia (or the web graph in a DOM component first) |
 | Canvas | todo | Read-only canvas in a DOM component first; editing later |
 | Collab (Yjs) | done | The web collab session and y-codemirror binding run in the editor; the socket is a native WebSocket (it carries the session cookie), bridged frame by frame. Graceful and dropped leaves hand the text back to `NoteSession` with the web store's rules |
-| History and diff | todo | History sheet from the note menu; the diff rows already shared with the compare sheet (`@nexus/core/diff`) |
+| History and diff | done | Version history sheet from the note menu: kept versions with reason and time, an inline diff against the note now (word changes underlined), "Restore this change" per change and "Restore this version"; pending typing is saved first and the restore names its base version (409 refreshes); needs a connection, and waits while edits are queued in the outbox |
 | Focus mode | done | Note menu → Focus mode hides the header and status line, with a corner button to leave; Typewriter scrolling (the web extension) in the same menu. Remembered on the device |
 | Query blocks | done | The web `<nexus-query>` element in the editor and reading view; requests go through the native side (`POST /api/query` with the session) and refresh when the tree changes |
-| Shares and share dialog | todo | Note menu → share sheet: create/revoke public links, then the OS share sheet with the URL |
+| Shares and share dialog | done | Share sheet from the note menu: expiry (never, 1, 7, 30 days), create, the URL handed to the OS share sheet and shown once with Copy, active links with Revoke |
 | Tab groups | partial | Recent notes (per vault, on this device) at the top of the quick switcher; long-press removes one. Todo: split view on tablets |
-| Templates and template picker | todo | "New from template" in the New menu; picker sheet listing the templates folder |
-| Bookmarks | todo | Bookmarks section at the top of the Notes root; bookmark toggle in the note menu |
+| Templates and template picker | done | "Insert template" in the note menu and "New from template" in the New menu: picker over the template folder with fuzzy find; `{{title}}`, `{{date}}`, `{{time}}` filled in, frontmatter merged (`@nexus/core/templates`). Template folder and date/time formats from the synced preferences (Settings → Editor and properties). Inserts go through the open note session, so they work offline and live |
+| Bookmarks | partial | Bookmark / Remove bookmark in the note menu; Bookmarks section at the top of the Notes root (long press removes); live events refresh it. Todo: reordering (the web drag order is kept and shown) |
 | AI chat sidebar with proposals | todo | Root-stack chat screen (BYOK key from Settings), proposals rendered as diff cards using the compare sheet's rows |
 
 Native-only, planned after parity: share extension (send text, links and images to a note),

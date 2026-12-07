@@ -7,6 +7,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { diffText } from "@nexus/core/markdown";
 import { imageEmbeds, refreshImages } from "@nexus/editor/attachments/image-embeds";
 import { bindCollab, collabExtensions, collabSlots } from "@nexus/editor/collab/binding";
 import { collabSnapshot, configureCollab, setCollabHost, subscribeCollab } from "@nexus/editor/collab/session";
@@ -481,8 +482,12 @@ export default function NoteEditor(props: Props) {
         const next = typeof args[0] === "string" ? args[0] : "";
         const v = view.current;
         if (!v || v.state.doc.toString() === next) return;
-        const head = Math.min(v.state.selection.main.head, next.length);
-        v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: next }, selection: EditorSelection.cursor(head) });
+        // The smallest edit, not a whole replace: live, it goes into the shared document as just
+        // that change (a sheet's property or embed), so collaborators' typing elsewhere is kept.
+        const change = diffText(v.state.doc.toString(), next);
+        const head = v.state.selection.main.head;
+        const mapped = head <= change.from ? head : head >= change.to ? head + change.insert.length - (change.to - change.from) : change.from + change.insert.length;
+        v.dispatch({ changes: change, selection: EditorSelection.cursor(Math.min(mapped, next.length)) });
         if (live.current.mode.reader) setText(next);
       },
       socketEvent: (...args) => socketEvent(args[0] as unknown as SocketEvent),

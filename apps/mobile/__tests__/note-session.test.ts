@@ -80,6 +80,24 @@ it("follows a remote change at once when nothing is unsaved, and merges it into 
   expect(deps.onMerged).toHaveBeenCalled();
 });
 
+it("takes a change made outside the editor: shows it, then saves it like typing", async () => {
+  const { s, deps } = setup(async (_id, content) => ({ status: "saved", content, updatedAt: "t2" }));
+  expect(s.baseUpdatedAt).toBe("t1");
+  s.edit("---\ntags: [a]\n---\na\nb\nc");
+  expect(deps.setDoc).toHaveBeenCalledWith("---\ntags: [a]\n---\na\nb\nc");
+  expect(s.state).toBe("unsaved");
+  await jest.advanceTimersByTimeAsync(AUTOSAVE_MS);
+  expect(deps.save).toHaveBeenCalledWith("n", "---\ntags: [a]\n---\na\nb\nc", { content: "a\nb\nc", updatedAt: "t1" });
+  expect(s.baseUpdatedAt).toBe("t2");
+});
+
+it("ignores an outside change that leaves the text as it is", () => {
+  const { s, deps } = setup(async (_id, content) => ({ status: "saved", content, updatedAt: "t2" }));
+  s.edit("a\nb\nc");
+  expect(deps.setDoc).not.toHaveBeenCalled();
+  expect(s.state).toBe("saved");
+});
+
 describe("live collaboration", () => {
   function live(save: SessionDeps["save"], fetchNote: (id: string) => Promise<{ content: string; updatedAt: string }>) {
     const deps = {
@@ -219,5 +237,40 @@ describe("offline (local-first repository)", () => {
     await jest.advanceTimersByTimeAsync(0);
     expect(deps.save).toHaveBeenLastCalledWith("n", "mine", { content: "theirs", updatedAt: "t4" });
     expect(s.state).toBe("saved");
+  });
+});
+
+describe("outside edits (properties, templates, attachments) offline and live", () => {
+  it("queues an outside edit offline: shown at once, kept on the device, base unchanged", async () => {
+    const { s, deps } = setup(async (_id, content, base) => ({ status: "queued", content, updatedAt: base.updatedAt }));
+    s.edit("a\nb\nc\n![[photo.png]]");
+    expect(deps.setDoc).toHaveBeenCalledWith("a\nb\nc\n![[photo.png]]");
+    await jest.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(deps.save).toHaveBeenCalledWith("n", "a\nb\nc\n![[photo.png]]", { content: "a\nb\nc", updatedAt: "t1" });
+    expect(s.state).toBe("queued");
+    expect(s.baseUpdatedAt).toBe("t1");
+    expect(s.text).toBe("a\nb\nc\n![[photo.png]]");
+  });
+
+  it("settles a queued outside edit when the server reports the same text", async () => {
+    const { s, deps } = setup(async (_id, content, base) => ({ status: "queued", content, updatedAt: base.updatedAt }));
+    s.edit("a\nb\nc\nmore");
+    await s.saveNow();
+    s.remote({ content: "a\nb\nc\nmore", updatedAt: "t2" });
+    expect(s.state).toBe("saved");
+    expect(s.baseUpdatedAt).toBe("t2");
+    expect(deps.onSaved).toHaveBeenCalledWith({ content: "a\nb\nc\nmore", updatedAt: "t2" });
+  });
+
+  it("sends a live outside edit through the editor into the shared document, never over REST", async () => {
+    const { s, deps } = setup(async (_id, content) => ({ status: "saved", content, updatedAt: "t2" }));
+    await s.enterLive();
+    expect(s.isLive).toBe(true);
+    s.edit("---\nstatus: done\n---\na\nb\nc");
+    expect(deps.setDoc).toHaveBeenCalledWith("---\nstatus: done\n---\na\nb\nc");
+    expect(s.text).toBe("---\nstatus: done\n---\na\nb\nc");
+    await jest.advanceTimersByTimeAsync(AUTOSAVE_MS * 2);
+    expect(deps.save).not.toHaveBeenCalled();
+    expect(s.state).toBe("live");
   });
 });

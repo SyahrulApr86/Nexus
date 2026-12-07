@@ -67,6 +67,23 @@ export class NoteSession {
     return this.mine;
   }
 
+  /** The server version the text is based on (sent as baseUpdatedAt). */
+  get baseUpdatedAt() {
+    return this.base.updatedAt;
+  }
+
+  /**
+   * A change made outside the editor (a property edited in its sheet, an embed inserted from the
+   * attachments sheet, a template): shown in the editor and saved like typing. Offline the save
+   * comes back "queued" from the local-first repository; live, the editor's change goes into the
+   * shared document and the collaboration service saves it, so nothing goes over REST.
+   */
+  edit(text: string) {
+    if (text === this.mine) return;
+    this.deps.setDoc(text);
+    this.change(text);
+  }
+
   get isLive() {
     return this.live;
   }

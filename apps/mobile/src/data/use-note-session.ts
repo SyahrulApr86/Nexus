@@ -6,6 +6,7 @@ import { haptic } from "@/lib/haptics";
 import { clearConflict, setConflict } from "./conflicts";
 import { useNoteCache } from "./hooks";
 import { NoteSession, type SaveState } from "./note-session";
+import { openNotes } from "./open-notes";
 import { useData } from "./provider";
 
 export type { SaveState };
@@ -63,6 +64,7 @@ export function useNoteSession(note: NoteDetail, setDoc: (text: string) => void,
 
   useEffect(() => session.remote(note), [session, note]);
 
+  useEffect(() => openNotes.register(session), [session]);
   // An edit from this device that the outbox could not merge while syncing: ask now, on open,
   // or as soon as the replay holds it while the note is open.
   useEffect(() => {

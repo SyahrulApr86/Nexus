@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native";
 import type { NoteDetail } from "@/api/types";
+import { useBookmarks, useToggleBookmark } from "@/data/bookmarks";
 import { useNote, useTree, useTreeActions } from "@/data/hooks";
 import { useData } from "@/data/provider";
 import { useNoteSession } from "@/data/use-note-session";
@@ -120,39 +121,69 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     if (session.text !== initialDoc && typeof editor.current?.setDoc === "function") quiet(editor.current.setDoc(session.text));
   }, [session, initialDoc]);
   const backlinks = n.backlinks.length;
+  const bookmarks = useBookmarks();
+  const toggleBookmark = useToggleBookmark();
+  const bookmarked = !!bookmarks.data?.some((b) => b.noteId === n.id);
 
   const more = (
     <MenuView
       title={n.name}
       themeVariant={scheme}
       actions={[
+        bookmarked
+          ? { id: "unbookmark", title: "Remove bookmark", image: Platform.select({ ios: "bookmark.slash", default: undefined }) }
+          : { id: "bookmark", title: "Bookmark", image: Platform.select({ ios: "bookmark", default: undefined }) },
+        { id: "template", title: "Insert template", image: Platform.select({ ios: "doc.on.doc", default: undefined }) },
+        { id: "attachments", title: "Attachments…", image: Platform.select({ ios: "paperclip", default: undefined }) },
+        { id: "share", title: "Share…", image: Platform.select({ ios: "square.and.arrow.up", default: undefined }) },
+        { id: "history", title: "Version history", image: Platform.select({ ios: "clock.arrow.circlepath", default: undefined }) },
         {
-          id: "live-preview",
-          title: "Live preview",
-          state: editorPrefs.livePreview ? "on" : "off",
-          image: Platform.select({ ios: "eye", default: undefined }),
-        },
-        {
-          id: "focus",
-          title: "Focus mode",
-          state: focusMode ? "on" : "off",
-          image: Platform.select({ ios: "rectangle.expand.vertical", default: undefined }),
-        },
-        {
-          id: "typewriter",
-          title: "Typewriter scrolling",
-          state: editorPrefs.typewriter ? "on" : "off",
-          image: Platform.select({ ios: "text.aligncenter", default: undefined }),
+          id: "view",
+          title: "View",
+          image: Platform.select({ ios: "slider.horizontal.3", default: undefined }),
+          subactions: [
+            {
+              id: "live-preview",
+              title: "Live preview",
+              state: editorPrefs.livePreview ? "on" : "off",
+              image: Platform.select({ ios: "eye", default: undefined }),
+            },
+            {
+              id: "focus",
+              title: "Focus mode",
+              state: focusMode ? "on" : "off",
+              image: Platform.select({ ios: "rectangle.expand.vertical", default: undefined }),
+            },
+            {
+              id: "typewriter",
+              title: "Typewriter scrolling",
+              state: editorPrefs.typewriter ? "on" : "off",
+              image: Platform.select({ ios: "text.aligncenter", default: undefined }),
+            },
+          ],
         },
         { id: "rename", title: "Rename", image: Platform.select({ ios: "pencil", default: undefined }) },
         { id: "move", title: "Move to…", image: Platform.select({ ios: "folder", default: undefined }) },
         { id: "delete", title: "Delete", attributes: { destructive: true }, image: Platform.select({ ios: "trash", default: undefined }) },
       ]}
       onPressAction={async ({ nativeEvent }) => {
-        if (nativeEvent.event === "live-preview") return setEditorPrefs({ livePreview: !editorPrefs.livePreview });
-        if (nativeEvent.event === "focus") return setEditorPrefs({ focus: !focusMode });
-        if (nativeEvent.event === "typewriter") return setEditorPrefs({ typewriter: !editorPrefs.typewriter });
+        const e = nativeEvent.event;
+        if (e === "live-preview") return setEditorPrefs({ livePreview: !editorPrefs.livePreview });
+        if (e === "focus") return setEditorPrefs({ focus: !focusMode });
+        if (e === "typewriter") return setEditorPrefs({ typewriter: !editorPrefs.typewriter });
+        if (e === "bookmark" || e === "unbookmark") {
+          haptic.tap();
+          toggleBookmark.mutate(
+            { noteId: n.id, on: e === "bookmark", path: n.path, name: n.name },
+            { onError: (err) => notify(e === "bookmark" ? "Couldn’t bookmark the note" : "Couldn’t remove the bookmark", err.message) },
+          );
+          return;
+        }
+        if (e === "template") return router.push({ pathname: "/templates", params: { mode: "insert", id: n.id, name: n.name } });
+        if (e === "attachments") return router.push({ pathname: "/attachments", params: { id: n.id, path: n.path, name: n.name } });
         await session.saveNow();
+        if (e === "share") return router.push({ pathname: "/share/[id]", params: { id: n.id, name: n.name } });
+        if (e === "history") return router.push({ pathname: "/history/[id]", params: { id: n.id, name: n.name } });
         if (nativeEvent.event === "rename") router.push({ pathname: "/name", params: { mode: "rename-note", id: n.id, path: n.path } });
         else if (nativeEvent.event === "move") router.push({ pathname: "/move", params: { kind: "note", id: n.id, path: n.path } });
         else if (nativeEvent.event === "delete") {
