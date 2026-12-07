@@ -72,24 +72,77 @@ src/
 
 - **Repository seam.** Screens never call `fetch`. They use the hooks in `data/hooks.ts`, which
   call a `NotesRepository` (`data/repository.ts`).
-- **v1 is remote only.** v1 uses `remoteRepository(api)`: every read is an API request, cached by
-  TanStack Query. Query keys start with the vault (`data/keys.ts`), so switching vaults never
-  shows another vault's data.
-- **Offline (phase 3) plugs in at this seam.** Phase 3 adds a `localFirstRepository` that
-  implements the same interface:
-  - **Reads:** served from `expo-sqlite`.
-  - **Writes:** go to an outbox table.
-  - **Sync:** runs on reconnect and on live events. Search runs locally through FTS5.
+- **Two implementations.** On iOS and Android the `DataProvider` uses `localFirstRepository`
+  (`data/local/repository.ts`). The web target, a layout check, uses `remoteRepository(api)`,
+  where every read is an API request. Both are cached by TanStack Query. Query keys start with
+  the vault (`data/keys.ts`), so switching vaults never shows another vault's data. Queries and
+  mutations run with `networkMode: "always"`, because the device's copy answers without a
+  connection.
 
-  The hooks, NoteSession and screens stay the same. Only the `DataProvider` swaps the
-  implementation.
 - **Autosave.** `NoteSession` (`data/note-session.ts`, unit tested) follows the web workspace's
   rules:
   - Every save sends the version it was based on.
   - A 409, or a live change that arrives while you type, is merged line by line with
     `@nexus/core/merge3`.
   - Edits to the same line open the compare sheet.
-  - Offline text is kept and saved again when the connection returns.
+  - A save the local-first repository queued (offline) answers `queued`. The base stays the
+    server version until the outbox has sent it, and the text the server then holds settles
+    the note to "Saved".
+  - A conflict the outbox held while syncing is shown with the user's text (`restoreConflict`).
+
+### Offline (local-first)
+
+`data/local/` holds the device's copy of the vault, in the same shape as the web app's offline
+mode (IndexedDB plus service worker) but in SQLite:
+
+- **The store (`store.ts`, `schema.ts`).** One `expo-sqlite` database per server and user
+  (`databaseName` in `offline.ts`); every row is keyed by vault. It holds:
+  - the server's notes (path, version, content, frontmatter) and folders;
+  - links and tags for backlinks and `tag:` search;
+  - an FTS5 index (`unicode61`, accents removed) of the text as this device sees it, queued edits
+    included;
+  - small per-vault values: the outbox, save bases, held conflicts, ids of notes created offline,
+    the last sync time, the vault list.
+
+  Signing out closes the database and deletes the file, outbox included (`wipeOffline`, called
+  from `auth.tsx`).
+- **Sync (`sync.ts`, one `VaultSync` per open vault).**
+  - **Pull:** `GET /api/notes` gives paths and versions. Notes the server no longer has are
+    dropped. Notes whose version moved are read with `POST /api/notes/batch`, 100 per request;
+    an older server without that route is read note by note.
+  - **When it pulls:** on start, on reconnect, on every `/api/vault/events` batch or resync,
+    when the app returns to the foreground, and when a screen asks for data more than 30 s after
+    the last pull.
+  - **Push:** the outbox replays oldest edit first with `@nexus/core/offline`, the same code the
+    web app runs:
+    - edits are coalesced;
+    - a note created offline gets a temporary id, mapped to the server id once it is created;
+    - folder renames and deletes are checked against the server's tree;
+    - a server error retries with backoff (3 s doubling to 60 s), and losing the connection
+      waits for the next reconnect.
+  - **Queued saves on replay:** a save is sent against the version it was written on. If that
+    version is gone (409), it is merged line by line with the server's text (`merge3`, using the
+    base text kept when the edit was queued). Same-line edits are held as a conflict.
+- **Reads and writes (`repository.ts`).**
+  - **Reads:** come from the copy with the outbox applied on top. Opening a note whose content is
+    not on the device yet reads it at once when online.
+  - **Edits:** an edit goes straight to the server when it can be reached and nothing of that note
+    waits in the outbox. Otherwise it queues: offline, behind earlier queued edits of the same
+    note, or when the request fails without an answer.
+  - **Search:** asks the server online. Offline it runs on the device: FTS5 narrows the notes,
+    then the server's query syntax (`@nexus/core/search-query`) is evaluated in TypeScript
+    (`search.ts`). Supported: words, phrases, `OR`, `-`, `tag:`, `path:`, `file:`,
+    `[prop:value]`, `line:`, `section:`, `task:` and `/regex/`. Not supported: stemming and the
+    typo fallback.
+- **Connectivity (`connectivity.ts`).** The network state from `expo-network` says when there is
+  no connection at all. A request that gets no answer marks the server unreachable even on Wi-Fi.
+  While unreachable, the app probes `GET /api/vault` every 15 s, and any answer counts.
+- **What the user sees.**
+  - **Status line:** `SyncBanner` above the notes list shows "Offline · showing what’s on this
+    device", the number of changes waiting, or notes that need a choice.
+  - **Note status line:** says "Saved on this device · syncs when online" for a queued save.
+  - **Search caption:** says when results came from the device.
+  - **Held conflicts:** open the compare sheet as soon as the note is opened.
 
 ### Editor bridge
 
@@ -126,6 +179,16 @@ src/
   SDK into the server's production graph.
 - **Tests.** `apps/web/tests/integration/mobile-auth.test.ts` covers this with Better Auth's
   origin checks on.
+
+`POST /api/notes/batch` (`apps/web/src/app/api/notes/batch/route.ts`):
+
+- Takes `{ ids }` (1 to 100 note ids) and returns those notes of the active vault, with content,
+  frontmatter and versions, for the offline sync.
+- Ids it does not hold are left out of the answer.
+- **Tests.** `apps/web/tests/integration/notes-batch.test.ts`.
+
+The offline outbox, its folder conflict plans and its replay moved from the web workspace into
+`@nexus/core/offline/*`, so both apps replay edits the same way.
 
 The rest of the API needed no change: React Native's fetch sends neither Origin nor
 Sec-Fetch-Site, and the session travels as a Cookie header.
@@ -168,7 +231,7 @@ from here.
 | Settings | partial | Theme, server, account, sign out. Todo: AI chat BYOK keys, MCP tokens, link format, editor and daily/template settings |
 | Tags | partial | Tags show in properties and in search (`#tag`, `tag:`). Todo: tag browser screen (counts, nested tags) under Search |
 | Live preview and reader mode | todo | Live preview as CodeMirror decorations inside the editor DOM component (shares the web extension); reader mode as a toggle in the note header |
-| Offline (IndexedDB + service worker) | todo | Phase 3: SQLite local-first repository behind `NotesRepository`, outbox, FTS5 local search |
+| Offline (IndexedDB + service worker) | done | SQLite copy per user and vault, outbox replayed with `@nexus/core/offline`, batch pull, FTS5 search offline, offline/pending/conflict status line (see Offline) |
 | Attachments: upload, import, rename, move | todo | Image picker / camera / Files into `POST /api/attachments`; images in the editor through the bridge; attachment list sheet |
 | Command palette | todo | Quick switcher sheet from a header button (notes, then commands), plus iOS/Android app shortcuts |
 | Graph view | todo | Root-stack screen drawn with react-native-skia (or the web graph in a DOM component first) |
