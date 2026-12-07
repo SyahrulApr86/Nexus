@@ -566,3 +566,23 @@ export const aiProposal = pgTable(
     check("ai_proposal_status_check", sql`${t.status} in ('pending', 'applied', 'discarded', 'conflict')`),
   ],
 );
+
+/* ------------------------------------------------------------------ */
+/* Synced preferences (feat/mobile-screens)                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Preferences that follow a person across devices and apps: daily notes, templates and properties,
+ * attachments and the link format. One JSON document per user, shaped and cleaned by
+ * @nexus/core/preferences; device-only choices (theme, layout, focus mode) stay on the device.
+ */
+export const userPreference = pgTable("user_preference", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  data: jsonb("data").notNull().default({}),
+  updatedAt: timestamp("updated_at")
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});

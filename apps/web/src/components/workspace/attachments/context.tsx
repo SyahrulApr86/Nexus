@@ -12,8 +12,7 @@ import {
   type AttachmentItem,
   type AttachmentSettings,
 } from "./model";
-
-const SETTINGS_KEY = "nexus-attachments";
+import { createSyncedStore, useSyncedStore } from "../prefs/synced-store";
 
 export type UploadResult = { ok: true; item: AttachmentItem } | { ok: false; message: string };
 
@@ -54,14 +53,13 @@ export function useAttachmentLookup(): AttachmentLookup {
   return use(Ctx)?.lookup ?? noLookup;
 }
 
-function readSettings(): AttachmentSettings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? parseSettings(JSON.parse(raw)) : DEFAULT_ATTACHMENT_SETTINGS;
-  } catch {
-    return DEFAULT_ATTACHMENT_SETTINGS;
-  }
-}
+/** Attachment settings (location, link format, folder, listing). They follow the user across devices. */
+export const attachmentSettingsStore = createSyncedStore<AttachmentSettings>({
+  section: "attachments",
+  key: "nexus-attachments",
+  parse: parseSettings,
+  defaults: DEFAULT_ATTACHMENT_SETTINGS,
+});
 
 const messageOf = (e: unknown) =>
   e instanceof ApiError
@@ -77,22 +75,10 @@ export function AttachmentsProvider({ children }: { children: ReactNode }) {
   const tree = useWorkspaceSelector((s) => s.tree);
   const [items, setItems] = useState<AttachmentItem[]>([]);
   const [status, setStatus] = useState<AttachmentsValue["status"]>("loading");
-  const [settings, setSettingsState] = useState<AttachmentSettings>(DEFAULT_ATTACHMENT_SETTINGS);
+  const settings = useSyncedStore(attachmentSettingsStore);
   const seq = useRef(0);
 
-  // localStorage is client-only: read after mount so the server render matches.
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- a one-time read of browser storage
-  useEffect(() => setSettingsState(readSettings()), []);
-
-  const setSettings = useCallback((patch: Partial<AttachmentSettings>) => {
-    setSettingsState((s) => {
-      const next = parseSettings({ ...s, ...patch });
-      try {
-        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  }, []);
+  const setSettings = useCallback((patch: Partial<AttachmentSettings>) => attachmentSettingsStore.set(patch), []);
 
   const refresh = useCallback(async () => {
     const n = ++seq.current;

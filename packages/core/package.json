@@ -2,7 +2,7 @@
   "name": "@nexus/core",
   "version": "0.1.0",
   "private": true,
-  "description": "Pure TypeScript shared by the Nexus web app, collab service and mobile app: markdown, links, search query parsing, diff and three-way merge, API types, the offline outbox and its replay.",
+  "description": "Pure TypeScript shared by the Nexus web app, collab service and mobile app: markdown, links, search query parsing, diff and three-way merge, API types, the offline outbox and its replay, templates, daily notes and synced preferences.",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -14,7 +14,10 @@
     "./api-types": "./src/api-types.ts",
     "./offline/outbox": "./src/offline/outbox.ts",
     "./offline/folders": "./src/offline/folders.ts",
-    "./offline/replay": "./src/offline/replay.ts"
+    "./offline/replay": "./src/offline/replay.ts",
+    "./templates": "./src/templates.ts",
+    "./daily": "./src/daily.ts",
+    "./preferences": "./src/preferences.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",

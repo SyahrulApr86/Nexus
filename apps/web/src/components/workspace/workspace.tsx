@@ -76,11 +76,13 @@ import { dailyConfig } from "./calendar/daily-prefs";
 import { FOCUS_SHORTCUT, FocusModeHost } from "./focus/focus-mode";
 import { toggleFocusMode, toggleTypewriter, useFocusPrefs } from "./focus/focus-prefs";
 /* end focus */
+import { PreferencesSyncHost } from "./prefs/preferences-sync-host";
 
 
 export function Workspace({ user, initialPrefs }: { user: User; initialPrefs?: InitialPrefs }) {
   return (
     <WorkspaceProvider user={user} initialPrefs={initialPrefs}>
+      <PreferencesSyncHost />
       <Shell />
     </WorkspaceProvider>
   );

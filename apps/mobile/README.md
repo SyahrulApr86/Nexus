@@ -65,7 +65,7 @@ src/
 - **New desktop panes.** A new pane from the web app becomes either a root-stack screen (full
   views such as the graph, canvas or history) or a form sheet (side panels and dialogs).
   `app/_layout.tsx` is the one place routes are declared.
-- **Tab groups.** Web tab groups map to a recent-notes switcher (see the matrix below). The phone
+- **Tab groups.** Web tab groups map to the recent notes in the quick switcher (see the matrix below). The phone
   shows one note at a time and keeps a history of the notes you open.
 
 ### Data layer
@@ -143,6 +143,22 @@ mode (IndexedDB plus service worker) but in SQLite:
   - **Note status line:** says "Saved on this device · syncs when online" for a queued save.
   - **Search caption:** says when results came from the device.
   - **Held conflicts:** open the compare sheet as soon as the note is opened.
+
+### Synced preferences
+
+- **What syncs.** Daily notes (folder, name format, week start), templates and properties (template
+  folder, daily template, date and time formats, how properties show, property types) and
+  attachments (location, folder, link format, listing). Shapes, defaults and cleaning live in
+  `@nexus/core/preferences`; device choices (theme, layout, focus mode) stay on each device.
+- **Server.** One JSON document per user in `user_preference` (migration 0012), read and patched
+  per section through `GET/PATCH /api/preferences`.
+- **Web.** The stores keep a localStorage copy for instant and offline reads, and
+  `prefs/prefs-sync.ts` reconciles them: the first load uploads existing browser values when the
+  server has none, a local change is sent after a short pause, and returning to the tab refetches.
+- **Phone.** `data/preferences.ts` (TanStack Query, optimistic patch) with the last copy in the
+  key-value store, so Today has the right folder and format at start.
+- **Daily-note creation** (`lib/daily.ts`) calls the API directly (`resolve` with create, then the
+  template save). When the offline repository lands it should route through it.
 
 ### Editor bridge
 
@@ -225,15 +241,15 @@ from here.
 | Live sync (MCP, other tabs and devices) | done | `/api/vault/events` over expo/fetch; refetch on return to foreground |
 | Search (operators, typo fallback, snippets, sort) | done | Native header search bar, sort menu, highlighted snippets, "Did you mean" |
 | Backlinks | done | Sheet from the note header (with count badge) |
-| Daily notes | partial | Today tab opens/creates `Daily/YYYY-MM-DD`. Todo: custom folder/format and the daily template (they live in browser storage on the web: needs settings sync), calendar month view as a sheet |
-| Vault management and export | partial | Vault switcher sheet. Todo: create, rename, delete vault; export .zip through the share sheet; import from Files |
+| Daily notes | done | Today tab and a calendar month sheet (dots on days with a note) open or create the day's note in the synced folder and name format, filled from the daily template ({{date}} = the note's day). Settings → Daily notes: folder, format, week start, template |
+| Vault management and export | done | Vault switcher sheet, plus Settings → Manage vaults: create, rename, delete (type the name, the web's wording), export .zip through the share sheet, import .zip/.md/.canvas from Files after a dry run that lists replacements |
 | Properties | partial | Read-only spec table, tags as chips, URLs open. Todo: editing (typed fields per property, add/remove) in the same sheet |
-| Settings | partial | Theme, server, account, sign out. Todo: AI chat BYOK keys, MCP tokens, link format, editor and daily/template settings |
-| Tags | partial | Tags show in properties and in search (`#tag`, `tag:`). Todo: tag browser screen (counts, nested tags) under Search |
+| Settings | done | Theme, server, account, sign out; editor and properties (template folder, date/time formats, how properties show); daily notes; files and link format; AI assistant (bring your own key: presets, test connection, model pick, zero retention, daily caps; the key is never stored on the phone); MCP tokens (create once-shown with copy, list, revoke). Daily, template and attachment settings sync with the web through `/api/preferences` |
+| Tags | done | Tag browser from the Search header: counts, nested levels (#project/alpha), filter, "All notes tagged #x" (nested included) |
 | Live preview and reader mode | todo | Live preview as CodeMirror decorations inside the editor DOM component (shares the web extension); reader mode as a toggle in the note header |
 | Offline (IndexedDB + service worker) | done | SQLite copy per user and vault, outbox replayed with `@nexus/core/offline`, batch pull, FTS5 search offline, offline/pending/conflict status line (see Offline) |
 | Attachments: upload, import, rename, move | todo | Image picker / camera / Files into `POST /api/attachments`; images in the editor through the bridge; attachment list sheet |
-| Command palette | todo | Quick switcher sheet from a header button (notes, then commands), plus iOS/Android app shortcuts |
+| Command palette | done | Quick switcher sheet from the Notes header: notes ranked by name then folder, commands, "Create …" for a new name. Home-screen shortcuts (new note, today, search, jump to note) via `expo-quick-actions` |
 | Graph view | todo | Root-stack screen drawn with react-native-skia (or the web graph in a DOM component first) |
 | Canvas | todo | Read-only canvas in a DOM component first; editing later |
 | Collab (Yjs) | todo | y-codemirror inside the editor DOM component, server URL and session passed over the bridge |
@@ -241,7 +257,7 @@ from here.
 | Focus mode | todo | Note header toggle that hides the status line and toolbar (typewriter scroll in the DOM editor) |
 | Query blocks | todo | Rendered by the editor DOM component through `/api/query` |
 | Shares and share dialog | todo | Note menu → share sheet: create/revoke public links, then the OS share sheet with the URL |
-| Tab groups | todo | Recent-notes switcher (long-press the Notes tab or a header button); split view on tablets |
+| Tab groups | partial | Recent notes (per vault, on this device) at the top of the quick switcher; long-press removes one. Todo: split view on tablets |
 | Templates and template picker | todo | "New from template" in the New menu; picker sheet listing the templates folder |
 | Bookmarks | todo | Bookmarks section at the top of the Notes root; bookmark toggle in the note menu |
 | AI chat sidebar with proposals | todo | Root-stack chat screen (BYOK key from Settings), proposals rendered as diff cards using the compare sheet's rows |

@@ -1,3 +1,4 @@
+import type { PatchPreferencesBody, PreferencesResponse } from "@nexus/core/preferences";
 export type TreeNote = { id: string; path: string; name: string; updatedAt: string };
 export type Tree = { notes: TreeNote[]; folders: string[] };
 export type NoteRef = { id: string; path: string; name: string };
@@ -359,6 +360,10 @@ export const api = {
   createShare: (noteId: string, expiresInDays: number | null) =>
     req<ShareLink & { url: string }>(`/api/notes/${noteId}/share`, { method: "POST", body: json({ expiresInDays }) }),
   revokeShare: (id: string) => req(`/api/shares/${id}`, { method: "DELETE" }),
+  /** Preferences that follow the user across devices and the mobile app (not vault-scoped). */
+  preferences: () => req<PreferencesResponse>("/api/preferences"),
+  patchPreferences: (patch: PatchPreferencesBody) =>
+    req<PreferencesResponse>("/api/preferences", { method: "PATCH", body: json(patch) }),
 };
 
 /* ---- attachments-ui: attachment helpers. They go through req(), so they inherit its headers and errors. ---- */
