@@ -2,7 +2,7 @@
   "name": "@nexus/core",
   "version": "0.1.0",
   "private": true,
-  "description": "Pure TypeScript shared by the Nexus web app, collab service and mobile app: markdown, links, search query parsing, diff and three-way merge, API types.",
+  "description": "Pure TypeScript shared by the Nexus web app, collab service and mobile app: markdown, links, search query parsing, diff and three-way merge, API types, templates, daily notes and synced preferences.",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -11,7 +11,10 @@
     "./search-query": "./src/search-query.ts",
     "./diff": "./src/diff.ts",
     "./merge3": "./src/merge3.ts",
-    "./api-types": "./src/api-types.ts"
+    "./api-types": "./src/api-types.ts",
+    "./templates": "./src/templates.ts",
+    "./daily": "./src/daily.ts",
+    "./preferences": "./src/preferences.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
