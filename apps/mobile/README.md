@@ -162,18 +162,28 @@ mode (IndexedDB plus service worker) but in SQLite:
 
 ### Editor bridge
 
-- **CodeMirror in a DOM component.** The editor is CodeMirror 6 in an Expo DOM component
-  (`editor/note-editor.dom.tsx`). That is a WebView on iOS and Android, so markdown behaves
-  exactly as it does in the web app.
+- **The web editor, shared.** The editor is CodeMirror 6 in an Expo DOM component
+  (`editor/note-editor.dom.tsx`), a WebView on iOS and Android. Its extensions come from
+  `@nexus/editor` (`packages/editor`), the same code the web editor uses: theme and decorations,
+  live preview, frontmatter and code bands, image embeds, query blocks, typewriter scrolling,
+  collaboration, and the reading-view renderer. The note styles are `@nexus/editor/styles/note.css`;
+  the native palette is mapped to the web app's CSS variables (`cssVariables` in `bridge.ts`).
 - **The contract.** `editor/bridge.ts` lists everything that crosses the bridge:
-  - **Props:** the initial text, note names, theme.
-  - **Callbacks:** debounced `onChange`, `onOpenLink`, `onFocusChange`.
-  - **Imperative methods:** `exec(command)` and `setDoc(text)`.
+  - **Props:** the initial text, note names, theme, mode (live preview, reader, typewriter),
+    the vault's attachment list, the collab service URL.
+  - **Native actions** (the WebView has no session cookie, so these run natively, in
+    `editor/use-editor-host.ts`): attachment bytes as data URLs, embedded notes, `POST /api/query`,
+    note reads and saves for query task boxes, the collab socket, entering and leaving live mode,
+    links, tags and URLs.
+  - **Imperative methods:** `exec(command)`, `setDoc(text)`, `socketEvent(event)`, `refreshQueries()`.
+- **Collaboration.** The web collab session (`@nexus/editor/collab/session`) runs in the WebView
+  with a `WebSocket` stand-in whose frames go over the bridge to a React Native WebSocket opened with
+  the session cookie and the server's origin. Live mode pauses REST saves in `NoteSession`; leaving
+  takes the text back with the web store's rules (poll for the service's write after a graceful
+  leave, merge from the confirmed text after a dropped one). For a development server, set
+  `EXPO_PUBLIC_NEXUS_COLLAB_URL` (for example `ws://10.0.2.2:3001`) and allow that origin in the
+  collab service (`NEXT_PUBLIC_APP_URL`).
 - **Toolbar.** It is native and rides on the keyboard (`react-native-keyboard-controller`).
-- **Adding editor features.** Live preview, embeds, query blocks, attachments and collab cursors
-  will extend `EditorCommand` and the props in `bridge.ts`, rather than adding side channels.
-- **Collaboration.** Yjs runs inside the DOM component. The native side only passes the server
-  URL and session.
 
 ### Theme
 
@@ -246,16 +256,16 @@ from here.
 | Properties | partial | Read-only spec table, tags as chips, URLs open. Todo: editing (typed fields per property, add/remove) in the same sheet |
 | Settings | done | Theme, server, account, sign out; editor and properties (template folder, date/time formats, how properties show); daily notes; files and link format; AI assistant (bring your own key: presets, test connection, model pick, zero retention, daily caps; the key is never stored on the phone); MCP tokens (create once-shown with copy, list, revoke). Daily, template and attachment settings sync with the web through `/api/preferences` |
 | Tags | done | Tag browser from the Search header: counts, nested levels (#project/alpha), filter, "All notes tagged #x" (nested included) |
-| Live preview and reader mode | todo | Live preview as CodeMirror decorations inside the editor DOM component (shares the web extension); reader mode as a toggle in the note header |
+| Live preview and reader mode | done | The web app's live preview (`@nexus/editor/live-preview`) in the editor DOM component, switchable in the note menu; reading view (the web renderer, math, diagrams, embedded notes, task boxes) from the book button in the note header |
 | Offline (IndexedDB + service worker) | done | SQLite copy per user and vault, outbox replayed with `@nexus/core/offline`, batch pull, FTS5 search offline, offline/pending/conflict status line (see Offline) |
-| Attachments: upload, import, rename, move | todo | Image picker / camera / Files into `POST /api/attachments`; images in the editor through the bridge; attachment list sheet |
+| Attachments: upload, import, rename, move | partial | Images in notes show in the editor and reading view (`![[photo.png|300]]` sizing as on the web; bytes fetched natively and sent as data). Todo: image picker / camera / Files into `POST /api/attachments`, attachment list sheet, opening PDFs, audio and video |
 | Command palette | done | Quick switcher sheet from the Notes header: notes ranked by name then folder, commands, "Create …" for a new name. Home-screen shortcuts (new note, today, search, jump to note) via `expo-quick-actions` |
 | Graph view | todo | Root-stack screen drawn with react-native-skia (or the web graph in a DOM component first) |
 | Canvas | todo | Read-only canvas in a DOM component first; editing later |
-| Collab (Yjs) | todo | y-codemirror inside the editor DOM component, server URL and session passed over the bridge |
+| Collab (Yjs) | done | The web collab session and y-codemirror binding run in the editor; the socket is a native WebSocket (it carries the session cookie), bridged frame by frame. Graceful and dropped leaves hand the text back to `NoteSession` with the web store's rules |
 | History and diff | todo | History sheet from the note menu; the diff rows already shared with the compare sheet (`@nexus/core/diff`) |
-| Focus mode | todo | Note header toggle that hides the status line and toolbar (typewriter scroll in the DOM editor) |
-| Query blocks | todo | Rendered by the editor DOM component through `/api/query` |
+| Focus mode | done | Note menu → Focus mode hides the header and status line, with a corner button to leave; Typewriter scrolling (the web extension) in the same menu. Remembered on the device |
+| Query blocks | done | The web `<nexus-query>` element in the editor and reading view; requests go through the native side (`POST /api/query` with the session) and refresh when the tree changes |
 | Shares and share dialog | todo | Note menu → share sheet: create/revoke public links, then the OS share sheet with the URL |
 | Tab groups | partial | Recent notes (per vault, on this device) at the top of the quick switcher; long-press removes one. Todo: split view on tablets |
 | Templates and template picker | todo | "New from template" in the New menu; picker sheet listing the templates folder |

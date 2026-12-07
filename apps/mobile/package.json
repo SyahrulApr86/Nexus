@@ -12,6 +12,7 @@
     "@expo/ui": "~58.1.0",
     "@lezer/highlight": "^1.2.5",
     "@nexus/core": "workspace:*",
+    "@nexus/editor": "workspace:*",
     "@react-native-menu/menu": "^2.4.0",
     "@shopify/flash-list": "~2.3.3",
     "@tanstack/react-query": "^5.108.5",

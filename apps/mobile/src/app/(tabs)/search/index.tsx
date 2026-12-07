@@ -1,8 +1,9 @@
 import { MenuView } from "@react-native-menu/menu";
 import { FlashList } from "@shopify/flash-list";
-import { router, Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { ArrowDownUp, Hash, SearchX, TextSearch } from "lucide-react-native";
-import { memo, useCallback, useDeferredValue, useEffect, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
+import type { SearchBarCommands } from "react-native-screens";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { SearchHit, SearchSort } from "@/api/types";
 import { Icon } from "@/components/icon";
@@ -25,10 +26,21 @@ const SORTS: { id: SearchSort; title: string }[] = [
 /** Full-text search through the server's engine (operators, typo fallback, snippets), like the web search pane. */
 export default function SearchScreen() {
   const { colors, scheme } = useTheme();
-  const [input, setInput] = useState("");
+  // A tapped #tag in a note opens search with `tag:name` (editor/use-editor-host.ts).
+  const { q } = useLocalSearchParams<{ q?: string }>();
+  const [input, setInput] = useState(() => q ?? "");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SearchSort>("relevance");
   const deferredSort = useDeferredValue(sort);
+  const bar = useRef<SearchBarCommands>(null);
+  const [seenQ, setSeenQ] = useState(q);
+  if (q !== seenQ) {
+    setSeenQ(q);
+    if (q) setInput(q);
+  }
+  useEffect(() => {
+    if (q) bar.current?.setText(q);
+  }, [q]);
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(input), 250);
@@ -42,6 +54,7 @@ export default function SearchScreen() {
     <Stack.Screen
       options={{
         headerSearchBarOptions: {
+          ref: bar,
           placeholder: "Search notes",
           autoCapitalize: "none",
           onChangeText: (e) => setInput(e.nativeEvent.text),

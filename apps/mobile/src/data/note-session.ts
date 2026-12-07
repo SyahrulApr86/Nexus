@@ -1,10 +1,14 @@
 import { merge3 } from "@nexus/core/merge3";
+import { rejoinText } from "@nexus/editor/collab/mode";
 import { ApiError } from "@/api/client";
 import type { NoteDetail } from "@/api/types";
 import type { ConflictChoice } from "./conflicts";
 import type { Base, SaveResult } from "./save";
 
-export type SaveState = "saved" | "unsaved" | "saving" | "queued" | "offline" | "conflict" | "error" | "signed-out";
+export type SaveState = "saved" | "unsaved" | "saving" | "queued" | "offline" | "conflict" | "error" | "signed-out" | "live";
+
+/** Why the note left live collaboration (@nexus/editor/collab/session's LeaveReason). */
+export type LeaveReason = "graceful" | "dropped" | "signed-out" | "deleted" | "too-large" | "refused" | (string & {});
 
 export type SessionDeps = {
   save: (id: string, content: string, base: Base) => Promise<SaveResult>;
@@ -15,7 +19,13 @@ export type SessionDeps = {
   /** A same-line conflict: show the compare sheet; `resolve` settles it. */
   onConflict: (theirs: Base, resolve: (c: ConflictChoice) => void) => void;
   onSaved: (b: Base) => void;
+  /** The server's current note, for taking the text back from live collaboration. */
+  fetchNote?: (id: string) => Promise<Base>;
 };
+
+/** After a graceful collab leave: how often, and how many times, to look for the service's write. */
+export const GRACEFUL_POLL_MS = 1500;
+export const GRACEFUL_POLLS = 8;
 
 export const AUTOSAVE_MS = 800;
 
@@ -34,6 +44,9 @@ export class NoteSession {
   private inFlight: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
+  private live = false;
+  /** Set while the text comes back from live collaboration: saves wait until the base is known. */
+  private baseReady: Promise<void> | null = null;
   state: SaveState = "saved";
 
   constructor(
@@ -54,6 +67,10 @@ export class NoteSession {
     return this.mine;
   }
 
+  get isLive() {
+    return this.live;
+  }
+
   private set(s: SaveState) {
     this.state = s;
     this.deps.onState(s);
@@ -62,6 +79,8 @@ export class NoteSession {
   change(text: string) {
     if (text === this.mine) return;
     this.mine = text;
+    // Live: the collaboration service has the text and saves it; nothing goes over REST.
+    if (this.live) return;
     this.dirty = true;
     if (this.conflicted) return;
     this.set("unsaved");
@@ -77,7 +96,11 @@ export class NoteSession {
   async saveNow(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    if (!this.dirty || this.conflicted) return;
+    if (!this.dirty || this.conflicted || this.live) return;
+    if (this.baseReady) {
+      await this.baseReady;
+      return this.saveNow();
+    }
     if (this.inFlight) {
       await this.inFlight;
       return this.saveNow();
@@ -123,6 +146,8 @@ export class NoteSession {
 
   /** The server's note changed (a live event refetched it) while this note is open. */
   remote(note: Pick<NoteDetail, "content" | "updatedAt">) {
+    // Live, the shared document already carries every change; leaving takes the server copy again.
+    if (this.live || this.baseReady) return;
     if (note.updatedAt === this.base.updatedAt || this.inFlight) return;
     const theirs = { content: note.content, updatedAt: note.updatedAt };
     if (note.content === this.mine) {
@@ -190,6 +215,99 @@ export class NoteSession {
     this.base = theirs;
     this.dirty = true;
     void this.saveNow();
+  }
+
+  /*
+   * Live collaboration (the web workspace's collab host, apps/web/src/components/workspace/store.tsx):
+   * while the note is live, the collab service holds and saves the text; on leaving, the text comes
+   * back to REST autosave with a base that matches what the server really has.
+   */
+
+  /** The editor's collab session wants to go live: the server text and this device's newest text, or null to stay on REST. */
+  async enterLive(): Promise<{ server: string; local: string } | null> {
+    // Edits waiting in the offline outbox go through REST first (the web's hasQueuedEdits rule):
+    // seeding the shared document from them would drop them. The note goes live on a later try.
+    if (this.disposed || this.conflicted || this.state === "queued") return null;
+    this.live = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    // A save in flight finishes first, so the service starts from what the server has.
+    await this.baseReady?.catch(() => undefined);
+    await this.inFlight;
+    if (this.conflicted || this.disposed) {
+      this.live = false;
+      return null;
+    }
+    this.dirty = false;
+    this.set("live");
+    return { server: this.base.content, local: this.mine };
+  }
+
+  /**
+   * The note left live mode. `text` is what the shared document held; `confirmed` the text the
+   * service is known to have (for a dropped socket, the base to merge server-only edits from).
+   */
+  leaveLive(text: string, reason: LeaveReason, confirmed?: string) {
+    if (!this.live) return;
+    this.live = false;
+    this.mine = text;
+    if (this.disposed) return;
+    const fetchNote = this.deps.fetchNote;
+    if (reason === "graceful") {
+      // The service has every change and writes it within seconds: poll until it has, then that is the base.
+      this.base = { content: text, updatedAt: this.base.updatedAt };
+      this.set("saved");
+      if (!fetchNote) return;
+      this.baseReady = (async () => {
+        for (let i = 0; i < GRACEFUL_POLLS; i++) {
+          await new Promise((r) => setTimeout(r, GRACEFUL_POLL_MS));
+          if (this.live || this.disposed) return;
+          const fresh = await fetchNote(this.id).catch(() => null);
+          if (fresh && fresh.content === text) {
+            this.base = { content: fresh.content, updatedAt: fresh.updatedAt };
+            this.deps.onSaved(this.base);
+            return;
+          }
+        }
+      })().finally(() => {
+        this.baseReady = null;
+        if (this.dirty) this.schedule();
+      });
+      return;
+    }
+    this.dirty = true;
+    if (reason === "signed-out" || reason === "deleted") {
+      // The REST save answers 401 or 404, and the usual signed-out or deleted flow shows.
+      void this.saveNow();
+      return;
+    }
+    // Dropped: the server may hold edits this device never received. Merge from the last text the
+    // service confirmed; edits that overlap save against the old base and get the 409 compare.
+    this.set("unsaved");
+    if (!fetchNote) return this.schedule();
+    this.baseReady = fetchNote(this.id)
+      .catch(() => null)
+      .then((fresh) => {
+        if (this.live || this.disposed || !fresh) return;
+        const now = this.mine;
+        const merged = rejoinText(confirmed, now, fresh.content);
+        if (merged === null) return;
+        this.base = { content: fresh.content, updatedAt: fresh.updatedAt };
+        if (merged !== now) {
+          this.mine = merged;
+          this.deps.setDoc(merged);
+          this.deps.onMerged();
+        }
+        this.dirty = merged !== fresh.content;
+        if (!this.dirty) {
+          this.deps.onSaved(this.base);
+          this.set("saved");
+        }
+      })
+      .finally(() => {
+        this.baseReady = null;
+        if (this.dirty) this.schedule();
+      });
   }
 
   /** Leaving the note: save what is pending, then stop scheduling. */
