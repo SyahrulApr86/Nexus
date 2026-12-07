@@ -30,3 +30,10 @@ describe("sign-up enumeration protection", () => {
     expect(SIGNUP_DONE).toMatch(/If you already had a vault/);
   });
 });
+
+describe("native app sign-in", () => {
+  it("trusts only the app's own nexus:// scheme, never Expo Go's exp:// in production", () => {
+    const opts = authOptions();
+    expect(opts.trustedOrigins).toEqual(["nexus://"]);
+  });
+});
