@@ -79,3 +79,21 @@ it("follows a remote change at once when nothing is unsaved, and merges it into 
   expect(deps.setDoc).toHaveBeenLastCalledWith("A\nb\nc!\nd");
   expect(deps.onMerged).toHaveBeenCalled();
 });
+
+it("takes a change made outside the editor: shows it, then saves it like typing", async () => {
+  const { s, deps } = setup(async (_id, content) => ({ status: "saved", content, updatedAt: "t2" }));
+  expect(s.baseUpdatedAt).toBe("t1");
+  s.edit("---\ntags: [a]\n---\na\nb\nc");
+  expect(deps.setDoc).toHaveBeenCalledWith("---\ntags: [a]\n---\na\nb\nc");
+  expect(s.state).toBe("unsaved");
+  await jest.advanceTimersByTimeAsync(AUTOSAVE_MS);
+  expect(deps.save).toHaveBeenCalledWith("n", "---\ntags: [a]\n---\na\nb\nc", { content: "a\nb\nc", updatedAt: "t1" });
+  expect(s.baseUpdatedAt).toBe("t2");
+});
+
+it("ignores an outside change that leaves the text as it is", () => {
+  const { s, deps } = setup(async (_id, content) => ({ status: "saved", content, updatedAt: "t2" }));
+  s.edit("a\nb\nc");
+  expect(deps.setDoc).not.toHaveBeenCalled();
+  expect(s.state).toBe("saved");
+});
