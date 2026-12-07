@@ -37,6 +37,8 @@ export function useLiveSync() {
       for (const id of plan.notes) void qc.invalidateQueries({ queryKey: keys.note(vault, id) });
       for (const id of plan.removed) qc.removeQueries({ queryKey: keys.note(vault, id) });
       if (plan.tree || plan.notes.length) void qc.invalidateQueries({ queryKey: [...vaultKey, "search"] });
+      // Links and tags live in note text, so any note change can move the graph.
+      if (plan.tree || plan.notes.length) void qc.invalidateQueries({ queryKey: [...vaultKey, "graph"] });
     };
 
     const schedule = (ms: number) => {

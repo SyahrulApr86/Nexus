@@ -76,6 +76,9 @@ export function createApi(config: ApiConfig) {
   }
 
   return {
+    /** Any JSON endpoint, with the session, vault header and error handling above. Feature modules
+     * under src/api/ (graph, canvas, ai) build on this instead of growing this file. */
+    request: req,
     tree: () => req<NoteTree>("/api/notes"),
     get: (id: string) => req<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`),
     create: (path: string, content = "") => req<CreatedNote>("/api/notes", { method: "POST", body: { path, content } }),
