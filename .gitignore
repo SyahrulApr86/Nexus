@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/node_modules
+node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -11,19 +11,21 @@
 !.yarn/versions
 
 # testing
-/coverage
+coverage/
 # Playwright end-to-end runs (tests/e2e)
-/test-results/
-/playwright-report/
-/blob-report/
-/playwright/.cache/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
 
 # next.js
-/.next/
+.next/
 /out/
+apps/web/out/
 
 # production
 /build
+apps/web/build/
 
 # misc
 .DS_Store
@@ -49,6 +51,7 @@ next-env.d.ts
 
 # attachment storage in development (NEXUS_DATA_DIR defaults to ./data)
 /data/
+apps/web/data/
 
 # local browser-test artifacts
 .playwright-mcp/

@@ -1,9 +1,10 @@
-<!-- BEGIN:nextjs-agent-rules -->
+## Repository layout
 
-## This is NOT the Next.js you know
+pnpm workspace. Run `pnpm …` from the repo root; root scripts forward to the web app.
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
+- `apps/web`: the Next.js app, API, collab service (`apps/web/collab`), migrations, tests. Its own
+  `AGENTS.md` carries the Next.js rules: read `apps/web/node_modules/next/dist/docs/` before writing
+  Next.js code.
+- `packages/core` (`@nexus/core`): pure TypeScript shared by web, collab and the mobile app. No React,
+  Next.js, DOM or Node APIs (lint enforces it). Put logic both clients need here, not in `apps/web`.
+- `deploy/`: production deploy. The Dockerfile at the root builds from the whole workspace.

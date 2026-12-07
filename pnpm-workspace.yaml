@@ -1,3 +1,8 @@
+# Workspace: the web app and collab service (apps/web), shared pure TypeScript (packages/core).
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
 # Dependency build scripts are denied by default. None are needed:
 # @prisma/client and better-sqlite3 are unused optional peers of better-auth,
 # and esbuild (drizzle-kit) resolves its platform binary without postinstall.
