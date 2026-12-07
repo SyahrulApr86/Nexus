@@ -51,13 +51,15 @@ export function createApi(config: ApiConfig) {
     const cookie = await config.cookie();
     if (cookie) headers.Cookie = cookie;
     if (vault) headers[VAULT_HEADER] = vault;
-    if (init.body !== undefined) headers["Content-Type"] = "application/json";
+    // A FormData body (attachment uploads) sets its own multipart Content-Type with the boundary.
+    const form = typeof FormData !== "undefined" && init.body instanceof FormData;
+    if (init.body !== undefined && !form) headers["Content-Type"] = "application/json";
     let res: Response;
     try {
       res = await doFetch(config.baseUrl() + path, {
         method: init.method ?? "GET",
         headers,
-        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+        body: init.body === undefined ? undefined : form ? (init.body as FormData) : JSON.stringify(init.body),
         // The cookie is set by hand above; a platform cookie jar must not add or replace it. Without
         // one (the web build in development) the browser's same-origin cookie is used.
         credentials: cookie ? "omit" : "same-origin",
@@ -76,6 +78,17 @@ export function createApi(config: ApiConfig) {
   }
 
   return {
+    /** Any endpoint, with the session, vault and error handling above (the feature modules in src/api use it). */
+    request: req,
+    /** For URLs the app hands to a native view (an image source): the server, session and vault headers. */
+    endpoint: async (path: string) => {
+      const headers: Record<string, string> = {};
+      const cookie = await config.cookie();
+      if (cookie) headers.Cookie = cookie;
+      const vault = config.vault();
+      if (vault) headers[VAULT_HEADER] = vault;
+      return { uri: config.baseUrl() + path, headers };
+    },
     tree: () => req<NoteTree>("/api/notes"),
     get: (id: string) => req<NoteDetail>(`/api/notes/${encodeURIComponent(id)}`),
     create: (path: string, content = "") => req<CreatedNote>("/api/notes", { method: "POST", body: { path, content } }),

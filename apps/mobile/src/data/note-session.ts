@@ -53,6 +53,21 @@ export class NoteSession {
     return this.mine;
   }
 
+  /** The server version the text is based on (sent as baseUpdatedAt). */
+  get baseUpdatedAt() {
+    return this.base.updatedAt;
+  }
+
+  /**
+   * A change made outside the editor (a property edited in its sheet, an embed inserted from the
+   * attachments sheet): shown in the editor and saved like typing.
+   */
+  edit(text: string) {
+    if (text === this.mine) return;
+    this.deps.setDoc(text);
+    this.change(text);
+  }
+
   private set(s: SaveState) {
     this.state = s;
     this.deps.onState(s);

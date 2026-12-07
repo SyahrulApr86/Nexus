@@ -18,3 +18,11 @@ export function relativeDate(iso: string, now: Date = new Date()): string {
   }
   return (t.getFullYear() === now.getFullYear() ? day : dayYear).format(t);
 }
+
+const stamp = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** "Dec 7, 2026, 2:05 PM": an exact time, for a version in the history list. */
+export function fullDate(iso: string): string {
+  const t = new Date(iso);
+  return Number.isNaN(t.getTime()) ? "" : stamp.format(t);
+}

@@ -6,6 +6,7 @@ import { haptic } from "@/lib/haptics";
 import { clearConflict, setConflict } from "./conflicts";
 import { useNoteCache } from "./hooks";
 import { NoteSession, type SaveState } from "./note-session";
+import { openNotes } from "./open-notes";
 import { useData } from "./provider";
 
 export type { SaveState };
@@ -49,6 +50,8 @@ export function useNoteSession(note: NoteDetail, setDoc: (text: string) => void,
   }, [session, repo, setDoc, onMerged]);
 
   useEffect(() => session.remote(note), [session, note]);
+
+  useEffect(() => openNotes.register(session), [session]);
 
   useEffect(() => {
     const app = AppState.addEventListener("change", (s) => {

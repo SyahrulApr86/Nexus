@@ -5,14 +5,18 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { Button } from "@/components/button";
 import { Field } from "@/components/field";
 import { Text } from "@/components/text";
+import { renderTemplate } from "@nexus/core/templates";
 import { useTreeActions } from "@/data/hooks";
+import { useData } from "@/data/provider";
 import { haptic } from "@/lib/haptics";
 import { nameProblem, renamedPath } from "@/lib/names";
+import { readTemplatePrefs } from "@/lib/template-prefs";
 import { baseName, joinPath } from "@/lib/tree";
 import { space } from "@/theme/tokens";
 
 type Mode = "new-note" | "new-folder" | "rename-note" | "rename-folder";
-type Params = { mode: Mode; folder?: string; id?: string; path?: string };
+/** `template`: a new note starts from this template note (New from template). */
+type Params = { mode: Mode; folder?: string; id?: string; path?: string; template?: string };
 
 const TITLES: Record<Mode, { title: string; action: string }> = {
   "new-note": { title: "New note", action: "Create note" },
@@ -23,21 +27,42 @@ const TITLES: Record<Mode, { title: string; action: string }> = {
 
 /** One sheet for naming things: new note, new folder, rename. Renaming rewrites links to the note on the server. */
 export default function NameSheet() {
-  const { mode, folder = "", id, path = "" } = useLocalSearchParams<Params>();
+  const { mode, folder = "", id, path = "", template } = useLocalSearchParams<Params>();
   const actions = useTreeActions();
+  const { repo } = useData();
+  const [loadingTemplate, setLoadingTemplate] = useState(false);
   const renaming = mode === "rename-note" || mode === "rename-folder";
   const [name, setName] = useState(renaming ? baseName(path) : "");
   const [error, setError] = useState<string | null>(null);
   const t = TITLES[mode] ?? TITLES["new-note"];
-  const busy = Object.values(actions).some((m) => m.isPending);
+  const busy = loadingTemplate || Object.values(actions).some((m) => m.isPending);
 
-  const submit = () => {
+  /** The template's text with {{title}}, {{date}} and {{time}} filled in for this note. */
+  const startingText = async (title: string) => {
+    if (!template) return "";
+    setLoadingTemplate(true);
+    try {
+      const tpl = await repo.note(template);
+      const p = readTemplatePrefs();
+      return renderTemplate(tpl.content, { title, now: new Date(), dateFormat: p.dateFormat, timeFormat: p.timeFormat });
+    } finally {
+      setLoadingTemplate(false);
+    }
+  };
+
+  const submit = async () => {
     const problem = nameProblem(name);
     if (problem) return setError(problem);
     const fail = (e: Error) => setError(e.message);
-    if (mode === "new-note")
+    if (mode === "new-note") {
+      let content = "";
+      try {
+        content = await startingText(name.trim());
+      } catch (e) {
+        return setError(e instanceof Error ? `Couldn’t read the template. ${e.message}` : "Couldn’t read the template.");
+      }
       return actions.create.mutate(
-        { path: joinPath(folder, name.trim()) },
+        { path: joinPath(folder, name.trim()), content },
         {
           onSuccess: (n) => {
             haptic.success();
@@ -47,6 +72,7 @@ export default function NameSheet() {
           onError: fail,
         },
       );
+    }
     if (mode === "new-folder")
       return actions.mkdir.mutate(joinPath(folder, name.trim()), {
         onSuccess: () => {
@@ -64,7 +90,7 @@ export default function NameSheet() {
 
   return (
     <KeyboardAwareScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: t.title }} />
+      <Stack.Screen options={{ title: template && mode === "new-note" ? "New from template" : t.title }} />
       {folder && !renaming ? (
         <Text variant="meta" tone="fog">
           In {folder}
@@ -80,7 +106,7 @@ export default function NameSheet() {
         autoFocus
         selectTextOnFocus={renaming}
         returnKeyType="done"
-        onSubmitEditing={submit}
+        onSubmitEditing={() => void submit()}
         error={error}
       />
       {mode === "rename-note" ? (
@@ -89,7 +115,7 @@ export default function NameSheet() {
         </Text>
       ) : null}
       <View style={styles.actions}>
-        <Button label={t.action} variant="primary" onPress={submit} busy={busy} />
+        <Button label={t.action} variant="primary" onPress={() => void submit()} busy={busy} />
       </View>
     </KeyboardAwareScrollView>
   );

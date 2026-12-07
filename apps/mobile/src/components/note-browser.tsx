@@ -10,6 +10,7 @@ import { haptic } from "@/lib/haptics";
 import { baseName, folderEntries, type FolderEntry } from "@/lib/tree";
 import { space, touch } from "@/theme/tokens";
 import { useTheme } from "@/theme/theme";
+import { BookmarksSection } from "./bookmarks-section";
 import { EntryRow, type EntryAction } from "./entry-row";
 import { Icon } from "./icon";
 import { EmptyState, ErrorState, LoadingState } from "./states";
@@ -83,10 +84,13 @@ export function NoteBrowser({ folder }: { folder: string }) {
       themeVariant={scheme}
       actions={[
         { id: "note", title: "New note", image: Platform.select({ ios: "square.and.pencil", default: undefined }) },
+        { id: "template", title: "New from template", image: Platform.select({ ios: "doc.on.doc", default: undefined }) },
         { id: "folder", title: "New folder", image: Platform.select({ ios: "folder.badge.plus", default: undefined }) },
       ]}
       onPressAction={({ nativeEvent }) =>
-        router.push({ pathname: "/name", params: { mode: nativeEvent.event === "folder" ? "new-folder" : "new-note", folder } })
+        nativeEvent.event === "template"
+          ? router.push({ pathname: "/templates", params: { mode: "new", folder } })
+          : router.push({ pathname: "/name", params: { mode: nativeEvent.event === "folder" ? "new-folder" : "new-note", folder } })
       }
     >
       <Pressable accessibilityRole="button" accessibilityLabel="New note or folder" hitSlop={8} style={styles.headerButton}>
@@ -119,13 +123,16 @@ export function NoteBrowser({ folder }: { folder: string }) {
         contentInsetAdjustmentBehavior="automatic"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.slate} colors={[colors.accent]} progressBackgroundColor={colors.raised} />}
         ListHeaderComponent={
-          entries.length ? (
-            <View style={[styles.caption, { borderBottomColor: colors.hairline }]}>
-              <Text variant="meta" tone="fog" style={styles.tabular}>
-                {summary(entries)}
-              </Text>
-            </View>
-          ) : null
+          <>
+            {folder ? null : <BookmarksSection />}
+            {entries.length ? (
+              <View style={[styles.caption, { borderBottomColor: colors.hairline }]}>
+                <Text variant="meta" tone="fog" style={styles.tabular}>
+                  {summary(entries)}
+                </Text>
+              </View>
+            ) : null}
+          </>
         }
         ListEmptyComponent={
           <EmptyState
