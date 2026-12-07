@@ -18,7 +18,7 @@ import { useNote } from "@/data/hooks";
 import { canvasColor } from "@/theme/canvas-colors";
 import { radius, space } from "@/theme/tokens";
 import { useTheme } from "@/theme/theme";
-import { CardMarkdown } from "./card-text";
+import { MarkdownLite } from "@/components/markdown-lite";
 
 export type CardHandlers = {
   onTap: (id: string) => void;
@@ -100,7 +100,7 @@ export const CanvasCard = memo(function CanvasCard({ node, selected, noteId, ser
         >
           {node.type === "text" ? (
             <View style={styles.pad}>
-              <CardMarkdown text={node.text} />
+              <MarkdownLite text={node.text} />
             </View>
           ) : node.type === "file" ? (
             <FileBody file={node.file} noteId={noteId} serverUrl={serverUrl} cookie={cookie} />
@@ -182,7 +182,7 @@ function NoteBody({ file, noteId }: { file: string; noteId: string | null }) {
             A canvas
           </Text>
         ) : note.data ? (
-          <CardMarkdown text={stripFrontmatter(note.data.content)} maxLines={40} />
+          <MarkdownLite text={stripFrontmatter(note.data.content)} maxLines={40} />
         ) : null}
       </View>
     </View>

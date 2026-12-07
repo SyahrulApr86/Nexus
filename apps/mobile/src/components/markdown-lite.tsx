@@ -4,11 +4,25 @@ import { Text } from "@/components/text";
 import { fonts, space } from "@/theme/tokens";
 
 /**
- * A card's markdown, read-only: headings, list items, quotes, tasks and paragraphs, with
- * **bold**, *italic*, `code` and [[links]] marked inline. Enough to read a card at a glance; the
- * editor sheet shows the source. Clipped to the card by its parent.
+ * Markdown, read-only and light, for canvas cards and assistant replies: headings, list items,
+ * quotes, tasks, code fences and paragraphs, with **bold**, *italic*, `code`, ==highlight==,
+ * [[links]] and [label](url) marked inline. Enough to read at a glance; a full note opens in the
+ * editor. The parent clips it where space is fixed.
  */
-export const CardMarkdown = memo(function CardMarkdown({ text, maxLines = 60 }: { text: string; maxLines?: number }) {
+export const MarkdownLite = memo(function MarkdownLite({
+  text,
+  maxLines = 60,
+  onLink,
+  onUrl,
+}: {
+  text: string;
+  maxLines?: number;
+  /** [[wikilink]] pressed (assistant replies); cards leave links inert. */
+  onLink?: (target: string) => void;
+  /** [label](https://…) pressed. */
+  onUrl?: (url: string) => void;
+}) {
+  const L = { onLink, onUrl };
   const lines = text.replace(/\r\n?/g, "\n").split("\n").slice(0, maxLines);
   // Which lines sit inside a ``` fence, worked out before rendering.
   const inFence: boolean[] = [];
@@ -31,7 +45,7 @@ export const CardMarkdown = memo(function CardMarkdown({ text, maxLines = 60 }: 
         if (h)
           return (
             <Text key={i} variant={h[1].length <= 2 ? "heading" : "bodyMedium"} style={styles.heading}>
-              <Inline text={h[2]} />
+              <Inline text={h[2]} {...L} />
             </Text>
           );
         const task = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/.exec(raw);
@@ -39,7 +53,7 @@ export const CardMarkdown = memo(function CardMarkdown({ text, maxLines = 60 }: 
           return (
             <Text key={i} variant="note" style={styles.note}>
               {task[1] === " " ? "☐ " : "☑ "}
-              <Inline text={task[2]} />
+              <Inline text={task[2]} {...L} />
             </Text>
           );
         const li = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw);
@@ -47,20 +61,20 @@ export const CardMarkdown = memo(function CardMarkdown({ text, maxLines = 60 }: 
           return (
             <Text key={i} variant="note" style={[styles.note, { paddingLeft: Math.min(4, li[1].length / 2) * space[3] }]}>
               {"•  "}
-              <Inline text={li[2]} />
+              <Inline text={li[2]} {...L} />
             </Text>
           );
         const q = /^>\s?(.*)$/.exec(raw);
         if (q)
           return (
             <Text key={i} variant="note" tone="slate" style={[styles.note, styles.quote]}>
-              <Inline text={q[1]} />
+              <Inline text={q[1]} {...L} />
             </Text>
           );
         if (!raw.trim()) return <View key={i} style={styles.gap} />;
         return (
           <Text key={i} variant="note" style={styles.note}>
-            <Inline text={raw} />
+            <Inline text={raw} {...L} />
           </Text>
         );
       })}
@@ -68,16 +82,30 @@ export const CardMarkdown = memo(function CardMarkdown({ text, maxLines = 60 }: 
   );
 });
 
-/** Inline marks: [[link|alias]], **bold**, *italic* or _italic_, `code`, ==highlight==. */
-function Inline({ text }: { text: string }) {
+/** Inline marks: [[link|alias]], [label](url), **bold**, *italic* or _italic_, `code`, ==highlight==. */
+function Inline({ text, onLink, onUrl }: { text: string; onLink?: (target: string) => void; onUrl?: (url: string) => void }) {
   const parts: React.ReactNode[] = [];
-  const re = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\*\*([^*]+)\*\*|`([^`]+)`|==([^=]+)==|(?:\*|_)([^*_]+)(?:\*|_)/g;
+  const re = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\*\*([^*]+)\*\*|`([^`]+)`|==([^=]+)==|(?:\*|_)([^*_\s][^*_]*)(?:\*|_)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let k = 0;
   while ((m = re.exec(text))) {
     if (m.index > last) parts.push(text.slice(last, m.index));
-    if (m[1]) parts.push(<Text key={k++} variant="note" tone="accentInk">{m[2] ?? m[1]}</Text>);
+    if (m[1]) {
+      const target = m[1].split("#")[0].trim();
+      parts.push(
+        <Text key={k++} variant="note" tone="accentInk" onPress={onLink ? () => onLink(target) : undefined} accessibilityRole={onLink ? "link" : undefined}>
+          {m[2] ?? m[1]}
+        </Text>,
+      );
+    } else if (m[7]) {
+      const url = m[8];
+      parts.push(
+        <Text key={k++} variant="note" tone="accentInk" style={styles.underline} onPress={onUrl ? () => onUrl(url) : undefined} accessibilityRole={onUrl ? "link" : undefined}>
+          {m[7]}
+        </Text>,
+      );
+    }
     else if (m[3]) parts.push(<Text key={k++} variant="note" style={styles.bold}>{m[3]}</Text>);
     else if (m[4]) parts.push(<Text key={k++} variant="code" tone="slate">{m[4]}</Text>);
     else if (m[5]) parts.push(<Text key={k++} variant="note" tone="markInk">{m[5]}</Text>);
@@ -97,4 +125,5 @@ const styles = StyleSheet.create({
   gap: { height: space[2] },
   bold: { fontFamily: fonts.noteSemiBold },
   italic: { fontFamily: fonts.noteItalic },
+  underline: { textDecorationLine: "underline" },
 });

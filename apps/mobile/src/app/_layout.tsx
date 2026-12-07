@@ -77,6 +77,8 @@ function RootStack() {
           <Stack.Screen name="dev-checks" options={{ title: "Core self-check" }} />
           <Stack.Screen name="graph" options={{ title: "Graph" }} />
           <Stack.Screen name="canvas/[id]" options={{ title: "" }} />
+          <Stack.Screen name="assistant" options={{ title: "Assistant" }} />
+          <Stack.Screen name="assistant-history" options={{ ...sheet, title: "Chats" }} />
           <Stack.Screen name="graph-settings" options={{ ...sheet, sheetAllowedDetents: [0.6, 1], title: "Graph settings" }} />
         </Stack.Protected>
       </Stack>
