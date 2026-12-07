@@ -1,7 +1,7 @@
 import { MenuView } from "@react-native-menu/menu";
 import { FlashList } from "@shopify/flash-list";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { ArrowDownUp, SearchX, TextSearch } from "lucide-react-native";
+import { ArrowDownUp, Hash, SearchX, TextSearch } from "lucide-react-native";
 import { memo, useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import type { SearchBarCommands } from "react-native-screens";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -13,6 +13,7 @@ import { Text } from "@/components/text";
 import { useSearch } from "@/data/hooks";
 import { parentOf } from "@/lib/tree";
 import { space, touch } from "@/theme/tokens";
+import type { LocalSearchResult } from "@/data/local/repository";
 import { useTheme } from "@/theme/theme";
 
 const SORTS: { id: SearchSort; title: string }[] = [
@@ -63,6 +64,11 @@ export default function SearchScreen() {
           headerIconColor: colors.slate,
           tintColor: colors.accent,
         },
+        headerLeft: () => (
+          <Pressable onPress={() => router.push("/search/tags")} accessibilityRole="button" accessibilityLabel="Tags" hitSlop={8} style={styles.headerButton}>
+            <Icon icon={Hash} size={22} tone="accentInk" />
+          </Pressable>
+        ),
         headerRight: () => (
           <MenuView
             title="Sort by"
@@ -106,6 +112,7 @@ export default function SearchScreen() {
               {r.hits.length}
               {r.hasMore ? "+" : ""} {r.hits.length === 1 ? "match" : "matches"}
               {r.fuzzy ? " · close spellings" : ""}
+              {(r as LocalSearchResult).local ? " · searched on this device (offline)" : ""}
             </Text>
             {r.suggestion ? (
               <Pressable accessibilityRole="button" onPress={() => setInput(r.suggestion!)} hitSlop={8}>

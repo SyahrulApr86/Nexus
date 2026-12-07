@@ -172,3 +172,52 @@ describe("live collaboration", () => {
     expect(s.state).toBe("signed-out");
   });
 });
+
+describe("offline (local-first repository)", () => {
+  it("does not go live while edits wait in the outbox", async () => {
+    const { s } = setup(async (_id, content, base) => ({ status: "queued", content, updatedAt: base.updatedAt }));
+    s.change("a\nb\nc!");
+    await s.saveNow();
+    expect(await s.enterLive()).toBeNull();
+    expect(s.isLive).toBe(false);
+  });
+
+  it("shows a queued save as saved on the device and keeps the server base", async () => {
+    const { s, deps } = setup(async (_id, content, base) => ({ status: "queued", content, updatedAt: base.updatedAt }));
+    s.change("a\nb\nc!");
+    await s.saveNow();
+    expect(s.state).toBe("queued");
+    s.change("a\nb\nc!!");
+    await s.saveNow();
+    // Both saves were written against the server version the note was opened at.
+    expect(deps.save.mock.calls.map((c) => c[2].updatedAt)).toEqual(["t1", "t1"]);
+    expect(deps.onSaved).not.toHaveBeenCalled();
+  });
+
+  it("settles to saved when the server's version arrives with the same text", async () => {
+    const { s, deps } = setup(async (_id, content, base) => ({ status: "queued", content, updatedAt: base.updatedAt }));
+    s.change("x");
+    await s.saveNow();
+    s.remote({ content: "x", updatedAt: "t5" });
+    expect(s.state).toBe("saved");
+    expect(deps.onSaved).toHaveBeenLastCalledWith({ content: "x", updatedAt: "t5" });
+    expect(deps.setDoc).not.toHaveBeenCalled();
+    // The next save is based on the server version the outbox produced.
+    deps.save.mockImplementation(async (_id, content) => ({ status: "saved", content, updatedAt: "t6" }));
+    s.change("xy");
+    await s.saveNow();
+    expect(deps.save).toHaveBeenLastCalledWith("n", "xy", { content: "x", updatedAt: "t5" });
+  });
+
+  it("asks about a conflict the outbox held, with the user's text in the editor", async () => {
+    const { s, deps } = setup(async (_id, content) => ({ status: "saved", content, updatedAt: "t9" }));
+    s.restoreConflict("mine", { content: "theirs", updatedAt: "t4" });
+    expect(deps.setDoc).toHaveBeenCalledWith("mine");
+    expect(s.state).toBe("conflict");
+    const resolve = deps.onConflict.mock.calls[0][1];
+    resolve({ keep: "mine" });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(deps.save).toHaveBeenLastCalledWith("n", "mine", { content: "theirs", updatedAt: "t4" });
+    expect(s.state).toBe("saved");
+  });
+});

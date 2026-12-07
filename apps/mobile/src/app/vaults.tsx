@@ -12,7 +12,7 @@ import { haptic } from "@/lib/haptics";
 import { space, touch } from "@/theme/tokens";
 import { useTheme } from "@/theme/theme";
 
-/** Vault switcher. Creating, renaming and deleting vaults stays on the web for v1 (parity matrix). */
+/** Vault switcher. Creating, renaming, deleting, export and import live in Settings → Manage vaults. */
 export default function VaultsSheet() {
   const { colors } = useTheme();
   const vaults = useVaults();
@@ -35,6 +35,19 @@ export default function VaultsSheet() {
   return (
     <FlatList
       data={vaults.data}
+      ListFooterComponent={
+        <Pressable
+          onPress={() => (router.back(), router.push("/settings/vaults"))}
+          accessibilityRole="button"
+          accessibilityLabel="Manage vaults"
+          accessibilityHint="Create, rename, delete, export or import vaults"
+          style={({ pressed }) => [styles.manage, pressed && { backgroundColor: colors.active }]}
+        >
+          <Text variant="bodyMedium" tone="accentInk">
+            Manage vaults…
+          </Text>
+        </Pressable>
+      }
       keyExtractor={(v) => v.id}
       contentContainerStyle={styles.list}
       renderItem={({ item }) => {
@@ -76,4 +89,5 @@ const styles = StyleSheet.create({
   tile: { width: 30, height: 30, borderRadius: 6, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   text: { flex: 1, paddingVertical: space[2] },
   tabular: { fontVariant: ["tabular-nums"] },
+  manage: { minHeight: touch.row, justifyContent: "center", paddingHorizontal: space[4] },
 });

@@ -3,11 +3,23 @@ import * as Network from "expo-network";
 import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppState, Platform } from "react-native";
 import { ApiError, createApi, type Api } from "@/api/client";
-import { useAuth } from "@/auth/auth";
+import { useAuth, type AuthClient } from "@/auth/auth";
+import { keys } from "./keys";
+import { OfflineSession, databaseName } from "./local/offline";
+import { localFirstRepository } from "./local/repository";
+import { openSql } from "./local/sql-expo";
+import type { VaultSync } from "./local/sync";
 import { remoteRepository, type NotesRepository } from "./repository";
 import { useActiveVault, vaultStore } from "./vault-store";
 
-type DataValue = { api: Api; repo: NotesRepository; vault: string | null };
+/** The offline layer for the open vault; null on the web target (it stays remote-only). */
+export type OfflineValue = { session: OfflineSession; sync: VaultSync };
+type DataValue = { api: Api; repo: NotesRepository; vault: string | null; offline: OfflineValue | null };
+
+const network = {
+  isOnline: () => onlineManager.isOnline(),
+  subscribe: (fn: (online: boolean) => void) => onlineManager.subscribe(fn),
+};
 const DataContext = createContext<DataValue | null>(null);
 
 if (Platform.OS !== "web") {
@@ -24,10 +36,13 @@ function makeQueryClient() {
     defaultOptions: {
       queries: {
         staleTime: 30_000,
+        // Reads are served by the device's copy offline (phase 3): never pause them for the network.
+        networkMode: "always",
         // Retry network trouble and server errors, never a 4xx: it will not get better.
         retry: (count, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && count < 2,
       },
-      mutations: { retry: false },
+      // Edits queue in the outbox offline, so they run without a connection too.
+      mutations: { retry: false, networkMode: "always" },
     },
   });
 }
@@ -36,22 +51,60 @@ function makeQueryClient() {
  * Server state for the signed-in user: one QueryClient per user and server, so signing in as
  * someone else (or to another server) never shows the previous account's cached notes.
  */
+/**
+ * The phone's offline layer for one user on one server (phase 3). The web target has no SQLite
+ * file storage worth trusting (it is a layout check), so it stays remote-only.
+ */
+function makeOffline(serverUrl: string, userId: string | null, client: AuthClient, qc: QueryClient): OfflineSession | null {
+  if (Platform.OS === "web" || !userId) return null;
+  return new OfflineSession({
+    name: databaseName(serverUrl, userId),
+    open: openSql,
+    api: { baseUrl: () => serverUrl, cookie: async () => client.getCookie() },
+    network,
+    onData: (v, c) => {
+      if (c.tree) void qc.invalidateQueries({ queryKey: keys.tree(v) });
+      for (const id of c.notes ?? []) void qc.invalidateQueries({ queryKey: keys.note(v, id) });
+      for (const id of c.removed ?? []) qc.removeQueries({ queryKey: keys.note(v, id) });
+      if (c.tree || c.notes?.length) void qc.invalidateQueries({ queryKey: [...keys.vault(v), "search"] });
+    },
+    onConflict: () => undefined,
+    onNotice: (message) => console.warn(message),
+  });
+}
+
+type Scope = { key: string; queryClient: QueryClient; offline: OfflineSession | null };
+
+function makeScope(serverUrl: string, userId: string | null, client: AuthClient): Scope {
+  const queryClient = makeQueryClient();
+  return { key: `${serverUrl}|${userId}`, queryClient, offline: makeOffline(serverUrl, userId, client, queryClient) };
+}
+
+/**
+ * Server state for the signed-in user: one QueryClient (and one offline store) per user and
+ * server, so signing in as someone else (or to another server) never shows the previous
+ * account's notes. Made during render, so the first queries already read the device's copy.
+ */
 export function DataProvider({ children }: { children: ReactNode }) {
-  const { serverUrl, cookie, user } = useAuth();
+  const { serverUrl, cookie, user, client } = useAuth();
   const userId = user?.id ?? null;
   vaultStore.bind(userId);
   const vault = useActiveVault();
-  const [queryClient, setQueryClient] = useState(makeQueryClient);
-  const [scope, setScope] = useState(`${serverUrl}|${userId}`);
-  if (scope !== `${serverUrl}|${userId}`) {
-    setScope(`${serverUrl}|${userId}`);
-    setQueryClient(makeQueryClient());
-  }
+  const [scope, setScope] = useState(() => makeScope(serverUrl, userId, client));
+  if (scope.key !== `${serverUrl}|${userId}`) setScope(makeScope(serverUrl, userId, client));
+  const { queryClient, offline } = scope;
+  useEffect(() => {
+    if (!offline) return;
+    offline.retain();
+    return () => offline.release();
+  }, [offline]);
 
   const value = useMemo<DataValue>(() => {
     const api = createApi({ baseUrl: () => serverUrl, cookie, vault: vaultStore.get });
-    return { api, repo: remoteRepository(api), vault };
-  }, [serverUrl, cookie, vault]);
+    if (!offline) return { api, repo: remoteRepository(api), vault, offline: null };
+    const sync = offline.vault(vault);
+    return { api, repo: localFirstRepository(api, sync), vault, offline: { session: offline, sync } };
+  }, [serverUrl, cookie, vault, offline]);
 
   useEffect(() => () => queryClient.clear(), [queryClient]);
 

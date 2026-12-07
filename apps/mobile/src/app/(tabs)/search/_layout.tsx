@@ -8,6 +8,8 @@ export default function SearchStack() {
   return (
     <Stack screenOptions={headerOptions(colors)}>
       <Stack.Screen name="index" options={{ title: "Search", headerLargeTitle: Platform.OS === "ios" }} />
+      <Stack.Screen name="tags" options={{ title: "Tags" }} />
+      <Stack.Screen name="tag" options={{ title: "" }} />
     </Stack>
   );
 }
