@@ -1,7 +1,8 @@
 name: Deploy
 
 # Production deploy to the server behind https://nexus.syahrulapriansyah.com (deploy/README.md).
-# Runs after CI succeeds on main, or by hand. The server is reached over SSH through a
+# Runs after CI succeeds on main, or by hand. CI skips commits that only touch apps/mobile/, so those
+# never rebuild or redeploy the web images. The server is reached over SSH through a
 # Cloudflare Tunnel guarded by Cloudflare Access (service token); it has no open inbound port.
 on:
   workflow_run:

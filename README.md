@@ -81,8 +81,8 @@ Kotak Search memakai operator ala Obsidian. Huruf besar/kecil dan aksen tidak di
 - Setiap kata disaring menjadi huruf (beserta tanda diakritiknya), angka, `_`, dan `-` sebelum masuk `to_tsquery`, jadi karakter seperti `' & | ! : * ( ) \` tidak pernah menjadi sintaks tsquery. Semua nilai dari query (termasuk regex dan nama properti) dikirim sebagai parameter SQL lewat template `sql` Drizzle, wildcard `LIKE` (`%`, `_`, `\`) di-escape, dan setiap query selalu dibatasi `vault_id` milik user.
 - Indeks (migrasi `0008` dan `0009`, ekstensi `pg_trgm`, `unaccent`, dan `btree_gin`): `note.search` (tsvector berbobot, konfigurasi `nexus_simple` = simple + unaccent), `note.search_stem` (stem `nexus_english` dan `nexus_indonesian`), `note.search_fold` (nama dan isi, huruf kecil tanpa aksen, trigram untuk pencarian di dalam kata dan typo), dan trigram pada nama yang dilipat untuk `file:`. Keempatnya GIN dengan `vault_id` sebagai kolom pertama. Kandidat dikumpulkan dari indeks dulu (UNION/INTERSECT per term), baru kondisi lengkapnya diuji, jadi kata yang jarang tetap cepat di vault besar. Lookup yang harus dicek ulang per baris (di dalam kata, frasa, `content:`, kandidat typo) dibatasi ke vault di dalam indeks, jadi catatan vault lain tidak ikut dicek; kata biasa dicari lewat indeks tanpa filter vault (tidak perlu cek ulang), karena dengan filter vault planner cenderung memilih "semua catatan vault lalu disaring" untuk kata umum, yang beberapa kali lebih lambat.
 - `line:`, `task:`, dan `section:` dijalankan di SQL: isi dipecah per baris atau per bagian heading, lalu tiap bagian diuji dengan `to_tsvector`/`to_tsquery`, tanpa regex dari input user. Kandidat dipersempit indeks GIN dulu; term tanpa kata wajib (misalnya `line:-x` atau `task-todo:` saja) hanya memindai 2000 catatan yang terakhir diubah.
-- Benchmark: `BENCH_DATABASE_URL=postgres://…/nexus_test_x node scripts/bench-search.mjs [--notes 10000] [--other-notes 20000] [--explain]` mengisi vault 10.000 catatan di database tes (database bernama `nexus` ditolak) ditambah vault milik user lain berisi 20.000 catatan (`--other-notes 0` untuk tanpa), supaya biaya dari tenant lain ikut terukur, lalu mencetak p50/p95 per jenis query dan, dengan `--explain`, rencana `EXPLAIN ANALYZE` untuk memastikan indeks GIN dan trigram terpakai.
-- Implementasi: `src/lib/search/parse.ts` (parser, AST) dan `src/lib/search.ts` (AST ke SQL, peringkat, snippet, typo).
+- Benchmark: `BENCH_DATABASE_URL=postgres://…/nexus_test_x node apps/web/scripts/bench-search.mjs [--notes 10000] [--other-notes 20000] [--explain]` mengisi vault 10.000 catatan di database tes (database bernama `nexus` ditolak) ditambah vault milik user lain berisi 20.000 catatan (`--other-notes 0` untuk tanpa), supaya biaya dari tenant lain ikut terukur, lalu mencetak p50/p95 per jenis query dan, dengan `--explain`, rencana `EXPLAIN ANALYZE` untuk memastikan indeks GIN dan trigram terpakai.
+- Implementasi: `packages/core/src/search-query.ts` (parser, AST) dan `src/lib/search.ts` (AST ke SQL, peringkat, snippet, typo).
 
 <!-- query-block -->
 ### Blok query
@@ -126,6 +126,19 @@ LIMIT 20
 - Font: Literata (isi catatan), Hanken Grotesk (UI), JetBrains Mono (kode), di-host sendiri oleh `next/font`.
 - Catatan proses: `PRODUCT.md` (kebenaran produk), `.impeccable/surfaces/` (kontrak arah per halaman), `.taste-skill/app/direction.json` (gaya app yang dibagikan design-taste).
 
+## Monorepo
+
+Repo ini workspace pnpm:
+
+```
+apps/web/          app Next.js, API, service collab (apps/web/collab), migrasi (apps/web/drizzle), tes
+packages/core/     @nexus/core: TypeScript murni yang dipakai web, collab, dan app mobile
+                   (markdown, link/tag, parser query pencarian, diff, merge tiga arah, tipe API)
+deploy/            deploy produksi (CI/CD)
+```
+
+Path seperti `src/lib/notes.ts`, `tests/`, `drizzle/`, dan `collab/` di README ini relatif terhadap `apps/web/`, kecuali disebut lain. Perintah `pnpm …` dijalankan dari root repo: script root meneruskannya ke app web (`pnpm --filter @nexus/web …`), sedangkan `typecheck`, `lint`, dan `test:unit` berjalan di semua paket. `.env` tetap satu di root repo, dibaca oleh docker compose dan oleh app web (`apps/web/next.config.ts`).
+
 ## Stack
 
 Next.js 16 (App Router, Cache Components) · PostgreSQL 17 · Drizzle ORM · Better Auth · CodeMirror 6 · unified/remark · d3-force · Tailwind CSS 4
@@ -142,6 +155,8 @@ pnpm db:migrate
 pnpm dev                      # http://localhost:3000
 ```
 
+Lampiran di development disimpan di `apps/web/data` (dulu `./data` di root); pindahkan folder lama ke sana atau set `NEXUS_DATA_DIR`.
+
 Pendaftaran tertutup secara default. Untuk membuat akun pertama, set `NEXUS_ALLOW_SIGNUP=true` di `.env`, jalankan ulang `pnpm dev`, buka `/signup`, buat akun, lalu masuk lewat `/login` (pendaftaran tidak langsung membuat sesi). Setelah itu kembalikan ke `false`.
 
 ## Deploy (VPS mana pun)
@@ -154,7 +169,7 @@ Pendaftaran tertutup secara default. Untuk membuat akun pertama, set `NEXUS_ALLO
 docker compose --profile prod up -d --build
 ```
 
-Compose menjalankan empat service: `db` (Postgres), `migrate` (menerapkan migrasi lalu berhenti), `app` (server Next.js standalone, user non-root, healthcheck, log dirotasi 5 x 10 MB), dan `collab` (kolaborasi real-time, image yang sama, [collab/README.md](collab/README.md)). Pasang reverse proxy dengan HTTPS di depan keduanya, satu origin:
+Compose menjalankan empat service: `db` (Postgres), `migrate` (menerapkan migrasi lalu berhenti), `app` (server Next.js standalone, user non-root, healthcheck, log dirotasi 5 x 10 MB), dan `collab` (kolaborasi real-time, image yang sama, [apps/web/collab/README.md](apps/web/collab/README.md)). Pasang reverse proxy dengan HTTPS di depan keduanya, satu origin:
 
 | Path | Tujuan | Catatan |
 |---|---|---|
@@ -254,7 +269,7 @@ pnpm db:migrate
 
 | Perintah | Cakupan |
 |---|---|
-| `pnpm test:unit` | `tests/unit`: parser dan renderer markdown (termasuk payload XSS dan regresi ReDoS), ekstraksi zip impor (zip bomb, batas entri), pembaca body, cek origin, header keamanan. Tanpa database. |
+| `pnpm test:unit` | `packages/core/tests` (markdown, link, diff, merge, tipe API) dan `tests/unit`: parser dan renderer markdown (termasuk payload XSS dan regresi ReDoS), ekstraksi zip impor (zip bomb, batas entri), pembaca body, cek origin, header keamanan. Tanpa database. |
 | `pnpm test:integration` | `tests/integration`: fungsi vault di `src/lib/notes.ts` terhadap Postgres. |
 | `pnpm test` | Keduanya. |
 | `pnpm test:e2e` | `tests/e2e`: Playwright terhadap build produksi (`next build` + `next start`) dan database `nexus_e2e`. Lihat [Tes end-to-end](#tes-end-to-end). |
@@ -264,7 +279,7 @@ Tes integrasi memakai database `nexus_test`, terpisah dari database `nexus` mili
 ```bash
 docker compose exec -T db psql -U nexus -c "CREATE DATABASE nexus_test"   # sekali saja
 export TEST_DATABASE_URL="postgres://nexus:$(grep ^POSTGRES_PASSWORD= .env | cut -d= -f2-)@127.0.0.1:5442/nexus_test"
-DATABASE_URL="$TEST_DATABASE_URL" node scripts/migrate.mjs   # ulangi setiap ada migrasi baru di drizzle/
+DATABASE_URL="$TEST_DATABASE_URL" node apps/web/scripts/migrate.mjs   # dari root repo; ulangi setiap ada migrasi baru di apps/web/drizzle/
 pnpm test
 ```
 
@@ -272,9 +287,9 @@ pnpm test
 - Tanpa `TEST_DATABASE_URL`, tes integrasi di-skip dengan pesan. Di CI (variabel `CI` terisi) kondisi yang sama membuat run gagal.
 - Database yang namanya tidak mengandung `test` ditolak, karena tes menulis dan menghapus data.
 - Setiap file tes membuat user dengan dua vault sendiri, lalu menghapusnya setelah selesai.
-- Di checkout baru, jalankan `pnpm exec next typegen` sebelum `pnpm typecheck`. Tipe route seperti `LayoutProps` dibuat oleh Next.
+- Di checkout baru, jalankan `pnpm --filter @nexus/web exec next typegen` sebelum `pnpm typecheck`. Tipe route seperti `LayoutProps` dibuat oleh Next.
 
-CI (`.github/workflows/ci.yml`) berjalan di setiap push dan pull request: typecheck, ESLint, tes unit, tes integrasi terhadap service `postgres:17-alpine` setelah migrasi diterapkan, `next build`, `docker build --target runner`, dan tes end-to-end.
+CI (`.github/workflows/ci.yml`) berjalan di setiap push dan pull request: typecheck, ESLint, tes unit (semua paket), tes integrasi terhadap service `postgres:17-alpine` setelah migrasi diterapkan, `next build`, `docker build --target runner`, dan tes end-to-end.
 
 ### Tes end-to-end
 
@@ -283,7 +298,7 @@ CI (`.github/workflows/ci.yml`) berjalan di setiap push dan pull request: typech
 ```bash
 docker compose exec -T db psql -U nexus -c "CREATE DATABASE nexus_e2e"   # opsional: global setup membuatnya kalau belum ada
 export E2E_DATABASE_URL="postgres://nexus:$(grep ^POSTGRES_PASSWORD= .env | cut -d= -f2-)@127.0.0.1:5442/nexus_e2e"
-pnpm exec playwright install chromium   # sekali per versi Playwright
+pnpm --filter @nexus/web exec playwright install chromium   # sekali per versi Playwright
 pnpm test:e2e                            # build produksi, start di port 3104, lalu semua tes
 pnpm test:e2e --project=desktop-light    # hanya proyek desktop terang
 E2E_SKIP_BUILD=1 pnpm test:e2e auth      # pakai build .next yang ada, hanya tests/e2e/auth.spec.ts
@@ -294,26 +309,30 @@ E2E_SKIP_BUILD=1 pnpm test:e2e auth      # pakai build .next yang ada, hanya tes
 - Setiap tes mendaftarkan user sendiri (`e2e-…@example.test`) dan mengirim alamat `X-Forwarded-For` privat sendiri, sehingga rate limit masuk/daftar tetap aktif tanpa tes saling berebut kuota.
 - Proyek: `desktop-light` (1440x900) menjalankan semua alur; `desktop-dark`, `phone-light`, dan `phone-dark` (390x844, sentuh) menjalankan tes bertag `@smoke` (akun, catatan, keyboard, aksesibilitas).
 - Pelanggaran axe serius atau kritis menggagalkan tes, kecuali yang tercatat di `KNOWN` dalam `tests/e2e/a11y.spec.ts`; hasil lengkap terlampir di laporan.
-- Trace direkam pada retry pertama (`retries: 1` di CI). Laporan HTML: `pnpm exec playwright show-report`. Di CI laporan diunggah sebagai artifact `playwright-report` saat job gagal.
+- Trace direkam pada retry pertama (`retries: 1` di CI). Laporan HTML: `pnpm --filter @nexus/web exec playwright show-report`. Di CI laporan diunggah sebagai artifact `playwright-report` saat job gagal.
 
 ## Struktur
 
 ```
-src/db/schema.ts              skema (auth + vault, folder, note, link, tag, note_revision, bookmark, attachment)
-src/lib/notes.ts              logika vault: CRUD, indexing link/tag, rename + rewrite link, search, graph, impor/ekspor
-src/lib/attachments.ts        lampiran: unggah, daftar, hapus, kuota, impor/ekspor (satu transaksi dengan catatan)
-src/lib/attachments/          deteksi tipe dari magic bytes (sniff.ts), aturan path, penyimpanan blob di disk
-src/lib/markdown/attachments.ts  lookup lampiran ala Obsidian dan render gambar/audio/video/kartu PDF
-src/lib/search.ts             pencarian ala Obsidian: AST ke SQL, peringkat, snippet, typo; dipakai /api/search dan MCP
-src/lib/search/parse.ts       parser query pencarian (murni, tanpa database)
-src/lib/history.ts            riwayat catatan: kebijakan snapshot, retensi, baca revisi
-src/lib/bookmarks.ts          bookmark: tambah, hapus, urutkan
-src/lib/markdown/parse.ts     ekstraksi wikilink, tag, heading, frontmatter (dipakai server dan client)
-src/lib/markdown/render.ts    markdown ke HTML (sanitized) untuk mode baca
-src/app/api/*                 REST API (semua query dibatasi ke vault milik user)
-src/components/workspace/*    UI: editor, file tree, panel, palette, graph
-tests/unit/                   tes parser dan renderer markdown, tanpa database
-tests/integration/            tes fungsi vault terhadap Postgres (database nexus_test)
+apps/web/src/db/schema.ts              skema (auth + vault, folder, note, link, tag, note_revision, bookmark, attachment)
+apps/web/src/lib/notes.ts              logika vault: CRUD, indexing link/tag, rename + rewrite link, search, graph, impor/ekspor
+apps/web/src/lib/attachments.ts        lampiran: unggah, daftar, hapus, kuota, impor/ekspor (satu transaksi dengan catatan)
+apps/web/src/lib/attachments/          deteksi tipe dari magic bytes (sniff.ts), aturan path, penyimpanan blob di disk
+apps/web/src/lib/markdown/attachments.ts  lookup lampiran ala Obsidian dan render gambar/audio/video/kartu PDF
+apps/web/src/lib/search.ts             pencarian ala Obsidian: AST ke SQL, peringkat, snippet, typo; dipakai /api/search dan MCP
+apps/web/src/lib/history.ts            riwayat catatan: kebijakan snapshot, retensi, baca revisi
+apps/web/src/lib/bookmarks.ts          bookmark: tambah, hapus, urutkan
+apps/web/src/lib/markdown/render.ts    markdown ke HTML (sanitized) untuk mode baca
+apps/web/src/app/api/*                 REST API (semua query dibatasi ke vault milik user)
+apps/web/src/components/workspace/*    UI: editor, file tree, panel, palette, graph
+apps/web/collab/                       service kolaborasi real-time (Yjs)
+apps/web/tests/unit/                   tes unit app web, tanpa database
+apps/web/tests/integration/            tes fungsi vault terhadap Postgres (database nexus_test)
+packages/core/src/markdown/            frontmatter (baca dan edit), heading, path catatan, block id, komentar
+packages/core/src/links.ts             ekstraksi wikilink dan tag (dipakai server, web, mobile)
+packages/core/src/search-query.ts      parser query pencarian (murni, tanpa database)
+packages/core/src/diff.ts, merge3.ts   diff baris/kata dan merge tiga arah untuk riwayat dan konflik simpan
+packages/core/src/api-types.ts         batas, skema body request (zod), dan tipe respons API
 .github/workflows/ci.yml      CI: typecheck, lint, tes, build, image Docker
 ```
 
@@ -383,7 +402,7 @@ Halaman publik `/s/<token>` tidak butuh login. Isinya dirender dengan renderer m
 
 ## Kolaborasi real-time
 
-Service `collab` (folder `collab/`, detail di [collab/README.md](collab/README.md)) menyinkronkan satu catatan antar-tab dan antar-perangkat secara live dengan Yjs lewat WebSocket di `/collab?note=<id>`. Socket diautentikasi dengan cookie sesi app yang sama, dicek Origin-nya, dan hanya membuka catatan di vault milik pengguna. Perubahan disimpan ke `note.content` 2 detik setelah ketikan terakhir lewat fungsi yang sama dengan `PATCH`, dan tulisan REST ke catatan yang sedang terbuka di-merge ke dokumen live.
+Service `collab` (folder `apps/web/collab/`, detail di [apps/web/collab/README.md](apps/web/collab/README.md)) menyinkronkan satu catatan antar-tab dan antar-perangkat secara live dengan Yjs lewat WebSocket di `/collab?note=<id>`. Socket diautentikasi dengan cookie sesi app yang sama, dicek Origin-nya, dan hanya membuka catatan di vault milik pengguna. Perubahan disimpan ke `note.content` 2 detik setelah ketikan terakhir lewat fungsi yang sama dengan `PATCH`, dan tulisan REST ke catatan yang sedang terbuka di-merge ke dokumen live.
 
 Menjalankan di lokal, dua terminal:
 
@@ -394,7 +413,7 @@ pnpm collab:dev               # service di 127.0.0.1:3001 (COLLAB_PORT), baca .e
 
 Isi `NEXT_PUBLIC_COLLAB_URL=ws://localhost:3001` di `.env.local` lalu restart `pnpm dev` (variabel `NEXT_PUBLIC_*` dibaca saat build). Pakai host yang sama dengan app (`localhost`, bukan `127.0.0.1`), karena cookie sesi terikat host. Di produksi dengan reverse proxy satu domain variabel ini dikosongkan: editor memakai `wss://<domain>/collab`.
 
-Di produksi compose menjalankan service `collab` dari image yang sama dengan `app`. Arahkan `/collab` di reverse proxy ke `127.0.0.1:COLLAB_PORT` (default 3001) dengan header `Upgrade`; contoh Caddy dan Nginx ada di collab/README.md.
+Di produksi compose menjalankan service `collab` dari image yang sama dengan `app`. Arahkan `/collab` di reverse proxy ke `127.0.0.1:COLLAB_PORT` (default 3001) dengan header `Upgrade`; contoh Caddy dan Nginx ada di apps/web/collab/README.md.
 
 ### Pembaruan live
 

@@ -67,9 +67,9 @@ services:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set BETTER_AUTH_URL to the public https:// origin in .env}
       NEXUS_ALLOW_SIGNUP: ${NEXUS_ALLOW_SIGNUP:-false}
       NEXUS_TRUSTED_PROXIES: ${NEXUS_TRUSTED_PROXIES:-}
-      # Seals users' assistant API keys; empty: derived from BETTER_AUTH_SECRET (src/lib/ai/crypto.ts).
+      # Seals users' assistant API keys; empty: derived from BETTER_AUTH_SECRET (apps/web/src/lib/ai/crypto.ts).
       NEXUS_ENCRYPTION_KEY: ${NEXUS_ENCRYPTION_KEY:-}
-      # Attachment files (src/lib/attachments/storage.ts). Back it up with the database (README).
+      # Attachment files (apps/web/src/lib/attachments/storage.ts). Back it up with the database (README).
       NEXUS_DATA_DIR: /data
       NODE_OPTIONS: --max-old-space-size=${APP_MAX_OLD_SPACE_MB:-1024}
     # Loopback only: the app is reached through the HTTPS reverse proxy on this host. Published on
@@ -87,7 +87,7 @@ services:
       start_period: 30s
     logging: *logging
 
-  # Real-time collaboration (collab/README.md): same image as `app`, another command. The reverse
+  # Real-time collaboration (apps/web/collab/README.md): same image as `app`, another command. The reverse
   # proxy sends wss://domain/collab here; the app's session cookie authenticates each socket.
   collab:
     profiles: ["prod"]
