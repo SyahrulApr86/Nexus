@@ -1,5 +1,5 @@
-// Formatters are created once (creating Intl objects per row is slow on Hermes).
-const rel = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "short" });
+// Formatters are created once (creating Intl objects per row is slow on Hermes). Hermes has no
+// Intl.RelativeTimeFormat (found on the Android emulator), so relative times are spelled out here.
 const day = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
 const dayYear = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" });
 
@@ -10,8 +10,11 @@ export function relativeDate(iso: string, now: Date = new Date()): string {
   if (Number.isNaN(t.getTime())) return "";
   const s = Math.round((now.getTime() - t.getTime()) / 1000);
   if (s < 60) return "just now";
-  if (s < 3600) return rel.format(-Math.floor(s / 60), "minute");
-  if (s < 86400) return rel.format(-Math.floor(s / 3600), "hour");
-  if (s < 7 * 86400) return rel.format(-Math.floor(s / 86400), "day");
+  if (s < 3600) return `${Math.floor(s / 60)} min. ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} hr. ago`;
+  if (s < 7 * 86400) {
+    const d = Math.floor(s / 86400);
+    return d === 1 ? "yesterday" : `${d} days ago`;
+  }
   return (t.getFullYear() === now.getFullYear() ? day : dayYear).format(t);
 }

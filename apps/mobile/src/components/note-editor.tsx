@@ -48,7 +48,12 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
   const [focused, setFocused] = useState(false);
   const [mergedNotice, setMergedNotice] = useState(false);
 
-  const setDoc = useCallback((text: string) => editor.current?.setDoc(text), []);
+  // The DOM component's handle has no methods until its WebView has loaded: until then the text is
+  // only recorded in the session, and onReady sends it.
+  const ready = useRef(false);
+  const setDoc = useCallback((text: string) => {
+    if (ready.current && typeof editor.current?.setDoc === "function") quiet(editor.current.setDoc(text));
+  }, []);
   const onMerged = useCallback(() => {
     setMergedNotice(true);
     setTimeout(() => setMergedNotice(false), 4000);
@@ -103,7 +108,13 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     [repo, session],
   );
 
-  const onCommand = useCallback((c: EditorCommand) => editor.current?.exec(c), []);
+  const onCommand = useCallback((c: EditorCommand) => {
+    if (typeof editor.current?.exec === "function") quiet(editor.current.exec(c));
+  }, []);
+  const onReady = useCallback(async () => {
+    ready.current = true;
+    if (session.text !== initialDoc && typeof editor.current?.setDoc === "function") quiet(editor.current.setDoc(session.text));
+  }, [session, initialDoc]);
   const backlinks = n.backlinks.length;
 
   const more = (
@@ -165,6 +176,7 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           onChange={async (text) => session.change(text)}
           onOpenLink={openLink}
           onFocusChange={async (f) => setFocused(f)}
+          onReady={onReady}
           dom={{
             style: { flex: 1, backgroundColor: colors.sheet },
             containerStyle: { flex: 1 },
@@ -178,6 +190,14 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
       <EditorToolbar visible={focused} onCommand={onCommand} />
     </View>
   );
+}
+
+/**
+ * Bridge calls return a promise that rejects when the WebView is gone (the screen is closing);
+ * nothing is lost then, the session holds the text.
+ */
+function quiet(result: unknown) {
+  if (result && typeof (result as Promise<unknown>).catch === "function") (result as Promise<unknown>).catch(() => undefined);
 }
 
 function HeaderButton({ label, icon, onPress, badge }: { label: string; icon: typeof LinkIcon; onPress?: () => void; badge?: number }) {

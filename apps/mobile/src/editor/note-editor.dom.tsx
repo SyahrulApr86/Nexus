@@ -32,6 +32,8 @@ type Props = {
   /** A tapped [[link]] (keyboard hidden) or one opened from the link's menu. */
   onOpenLink: (target: string) => Promise<void>;
   onFocusChange: (focused: boolean) => Promise<void>;
+  /** The editor exists and its handle works; text that changed before this is sent again. */
+  onReady: () => Promise<void>;
 };
 
 const fontUrl = (mod: unknown): string => {
@@ -118,14 +120,14 @@ function cssVars(th: EditorTheme) {
   } as Record<string, string>;
 }
 
-export default function NoteEditor({ ref, initialDoc, noteNames, theme, onChange, onOpenLink, onFocusChange }: Props) {
+export default function NoteEditor({ ref, initialDoc, noteNames, theme, onChange, onOpenLink, onFocusChange, onReady }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const names = useRef(noteNames);
-  const cbs = useRef({ onChange, onOpenLink, onFocusChange });
+  const cbs = useRef({ onChange, onOpenLink, onFocusChange, onReady });
   useEffect(() => {
     names.current = noteNames;
-    cbs.current = { onChange, onOpenLink, onFocusChange };
+    cbs.current = { onChange, onOpenLink, onFocusChange, onReady };
   });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editable = useRef(new Compartment());
@@ -227,6 +229,7 @@ export default function NoteEditor({ ref, initialDoc, noteNames, theme, onChange
       }),
     });
     view.current = v;
+    void cbs.current.onReady();
     return () => {
       flush();
       v.destroy();
