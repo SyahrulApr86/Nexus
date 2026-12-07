@@ -1,0 +1,46 @@
+{
+  "name": "@nexus/editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The note editor and markdown rendering shared by the Nexus web app and the mobile app's editor (a DOM component): CodeMirror extensions, live preview, query blocks, image embeds, typewriter scroll, collaboration sessions, and the reading-view renderer.",
+  "type": "module",
+  "sideEffects": ["./src/query/element.ts"],
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint",
+    "test": "vitest run --passWithNoTests",
+    "test:unit": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@lezer/highlight": "^1.2.5",
+    "@nexus/core": "workspace:*",
+    "katex": "0.16.47",
+    "lib0": "0.2.120",
+    "mermaid": "12.3.0",
+    "rehype-sanitize": "^6.0.0",
+    "rehype-stringify": "^10.0.1",
+    "remark-frontmatter": "^5.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "unified": "^11.0.5",
+    "y-codemirror.next": "0.3.6",
+    "y-protocols": "1.0.7",
+    "y-websocket": "3.1.0",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "eslint": "^9",
+    "typescript": "^5",
+    "typescript-eslint": "8.72.2",
+    "vitest": "^5.1.0"
+  }
+}
