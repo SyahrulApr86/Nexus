@@ -79,3 +79,96 @@ it("follows a remote change at once when nothing is unsaved, and merges it into 
   expect(deps.setDoc).toHaveBeenLastCalledWith("A\nb\nc!\nd");
   expect(deps.onMerged).toHaveBeenCalled();
 });
+
+describe("live collaboration", () => {
+  function live(save: SessionDeps["save"], fetchNote: (id: string) => Promise<{ content: string; updatedAt: string }>) {
+    const deps = {
+      save: jest.fn(save),
+      setDoc: jest.fn(),
+      onState: jest.fn(),
+      onMerged: jest.fn(),
+      onConflict: jest.fn(),
+      onSaved: jest.fn(),
+      fetchNote: jest.fn(fetchNote),
+    };
+    const s = new NoteSession("n", { content: "a\nb\nc", updatedAt: "t1" }, deps);
+    return { s, deps };
+  }
+
+  it("hands the server and local text to the session and stops saving over REST while live", async () => {
+    const { s, deps } = live(async (_id, content) => ({ status: "saved", content, updatedAt: "t2" }), async () => ({ content: "", updatedAt: "" }));
+    s.change("a\nb\nC");
+    const entered = await s.enterLive();
+    expect(entered).toEqual({ server: "a\nb\nc", local: "a\nb\nC" });
+    expect(s.isLive).toBe(true);
+    s.change("a\nb\nCC");
+    await jest.advanceTimersByTimeAsync(AUTOSAVE_MS * 3);
+    expect(deps.save).not.toHaveBeenCalled();
+    expect(s.state).toBe("live");
+  });
+
+  it("does not go live while a conflict waits for the user", async () => {
+    const { s } = live(async () => ({ status: "conflict", theirs: { content: "x", updatedAt: "t3" } }), async () => ({ content: "", updatedAt: "" }));
+    s.change("y");
+    await s.saveNow();
+    expect(await s.enterLive()).toBeNull();
+    expect(s.isLive).toBe(false);
+  });
+
+  it("after a graceful leave, waits until the server holds the text and takes it as the base", async () => {
+    let calls = 0;
+    const { s, deps } = live(
+      async (_id, content, base) => ({ status: "saved", content, updatedAt: `${base.updatedAt}+` }),
+      async () => (++calls < 3 ? { content: "old", updatedAt: "t1" } : { content: "live text", updatedAt: "t9" }),
+    );
+    await s.enterLive();
+    s.change("live text");
+    s.leaveLive("live text", "graceful");
+    expect(s.isLive).toBe(false);
+    // An edit right after leaving waits for the base instead of saving against a stale one.
+    s.change("live text!");
+    await jest.advanceTimersByTimeAsync(1500 * 3);
+    await jest.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(deps.fetchNote).toHaveBeenCalledTimes(3);
+    expect(deps.save).toHaveBeenCalledWith("n", "live text!", { content: "live text", updatedAt: "t9" });
+  });
+
+  it("after a dropped socket, merges edits that reached only the server with this device's text", async () => {
+    const { s, deps } = live(
+      async (_id, content) => ({ status: "saved", content, updatedAt: "t5" }),
+      async () => ({ content: "a\nb\nc\nserver", updatedAt: "t4" }),
+    );
+    await s.enterLive();
+    s.change("mine\na\nb\nc");
+    s.leaveLive("mine\na\nb\nc", "dropped", "a\nb\nc");
+    await jest.advanceTimersByTimeAsync(0);
+    expect(deps.setDoc).toHaveBeenCalledWith("mine\na\nb\nc\nserver");
+    await jest.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(deps.save).toHaveBeenCalledWith("n", "mine\na\nb\nc\nserver", { content: "a\nb\nc\nserver", updatedAt: "t4" });
+  });
+
+  it("after a dropped socket with overlapping edits, saves against the old base so the conflict flow takes over", async () => {
+    const { s, deps } = live(
+      async () => ({ status: "conflict", theirs: { content: "X", updatedAt: "t4" } }),
+      async () => ({ content: "X", updatedAt: "t4" }),
+    );
+    await s.enterLive();
+    s.change("Y");
+    s.leaveLive("Y", "dropped", "a\nb\nc");
+    await jest.advanceTimersByTimeAsync(AUTOSAVE_MS + 10);
+    expect(deps.save).toHaveBeenCalledWith("n", "Y", { content: "a\nb\nc", updatedAt: "t1" });
+    expect(s.state).toBe("conflict");
+  });
+
+  it("after the session ended, saves at once so the signed-out flow shows", async () => {
+    const { s, deps } = live(async () => {
+      throw new ApiError("Your session ended. Sign in again.", 401);
+    }, async () => ({ content: "", updatedAt: "" }));
+    await s.enterLive();
+    s.change("z");
+    s.leaveLive("z", "signed-out");
+    await jest.advanceTimersByTimeAsync(0);
+    expect(deps.save).toHaveBeenCalledTimes(1);
+    expect(s.state).toBe("signed-out");
+  });
+});

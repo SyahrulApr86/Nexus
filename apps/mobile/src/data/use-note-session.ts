@@ -22,6 +22,10 @@ export function useNoteSession(note: NoteDetail, setDoc: (text: string) => void,
   const [session] = useState(() => {
     const created: NoteSession = new NoteSession(note.id, note, {
         save: (id, content, base) => repo.save(id, content, base),
+        fetchNote: async (id) => {
+          const fresh = await repo.note(id);
+          return { content: fresh.content, updatedAt: fresh.updatedAt };
+        },
         setDoc,
         onState: setState,
         onMerged,
@@ -45,7 +49,15 @@ export function useNoteSession(note: NoteDetail, setDoc: (text: string) => void,
 
   // Keep the callbacks current without recreating the session (it holds unsaved text).
   useEffect(() => {
-    session.update({ save: (id, content, base) => repo.save(id, content, base), setDoc, onMerged });
+    session.update({
+      save: (id, content, base) => repo.save(id, content, base),
+      fetchNote: async (id) => {
+        const fresh = await repo.note(id);
+        return { content: fresh.content, updatedAt: fresh.updatedAt };
+      },
+      setDoc,
+      onMerged,
+    });
   }, [session, repo, setDoc, onMerged]);
 
   useEffect(() => session.remote(note), [session, note]);
