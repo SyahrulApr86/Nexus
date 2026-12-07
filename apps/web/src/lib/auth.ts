@@ -64,9 +64,16 @@ export function nativeAppOrigin() {
       if (request.headers.get("origin")) return;
       const appOrigin = request.headers.get("expo-origin");
       if (!appOrigin) return;
-      const headers = new Headers(request.headers);
-      headers.set("origin", appOrigin);
-      return { request: new Request(request, { headers }) };
+      // Same as the official plugin: change the header in place when the headers are mutable (Next's
+      // request), and only rebuild the request when they are not (new Request(request) fails there).
+      try {
+        request.headers.set("origin", appOrigin);
+        return { request };
+      } catch {
+        const headers = new Headers(request.headers);
+        headers.set("origin", appOrigin);
+        return { request: new Request(request, { headers }) };
+      }
     },
   } satisfies BetterAuthPlugin;
 }
