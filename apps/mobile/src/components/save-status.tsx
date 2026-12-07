@@ -9,20 +9,24 @@ const LABEL: Record<SaveState, string> = {
   saved: "Saved",
   unsaved: "Edited",
   saving: "Saving…",
+  queued: "Saved on this device · syncs when online",
   offline: "Offline · will save when connected",
   conflict: "Changed elsewhere · Compare",
   error: "Couldn’t save · will retry",
   "signed-out": "Signed out · sign in to save",
+  live: "Live · saved as you type",
 };
 
 /**
  * DESIGN.md's status line: a save dot and label (blue at rest, red on failure). A conflict turns
  * the line into the way to the compare sheet.
  */
-export function SaveStatus({ state, folder, noteId }: { state: SaveState; folder: string; noteId: string }) {
+export function SaveStatus({ state, folder, noteId, peers = 0 }: { state: SaveState; folder: string; noteId: string; peers?: number }) {
   const { colors } = useTheme();
   const bad = state === "error" || state === "conflict" || state === "signed-out";
-  const dot = bad ? colors.negative : state === "offline" ? colors.markInk : state === "saved" ? colors.accent : colors.fog;
+  const dot = bad ? colors.negative : state === "offline" || state === "queued" ? colors.markInk : state === "saved" || state === "live" ? colors.accent : colors.fog;
+  // Live collaboration: who else is on the note.
+  const label = state === "live" && peers > 0 ? `Live with ${peers} ${peers === 1 ? "other" : "others"}` : LABEL[state];
   const body = (
     <View style={[styles.row, { borderBottomColor: colors.hairline }]}>
       {folder ? (
@@ -33,7 +37,7 @@ export function SaveStatus({ state, folder, noteId }: { state: SaveState; folder
       <View style={styles.status}>
         <View style={[styles.dot, { backgroundColor: dot }]} />
         <Text variant="meta" tone={bad ? "negative" : "fog"} accessibilityLiveRegion="polite">
-          {LABEL[state]}
+          {label}
         </Text>
       </View>
     </View>

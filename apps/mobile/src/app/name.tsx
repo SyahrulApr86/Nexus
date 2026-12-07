@@ -7,10 +7,10 @@ import { Field } from "@/components/field";
 import { Text } from "@/components/text";
 import { renderTemplate } from "@nexus/core/templates";
 import { useTreeActions } from "@/data/hooks";
+import { usePreferences } from "@/data/preferences";
 import { useData } from "@/data/provider";
 import { haptic } from "@/lib/haptics";
 import { nameProblem, renamedPath } from "@/lib/names";
-import { readTemplatePrefs } from "@/lib/template-prefs";
 import { baseName, joinPath } from "@/lib/tree";
 import { space } from "@/theme/tokens";
 
@@ -30,6 +30,7 @@ export default function NameSheet() {
   const { mode, folder = "", id, path = "", template } = useLocalSearchParams<Params>();
   const actions = useTreeActions();
   const { repo } = useData();
+  const templatePrefs = usePreferences().templates;
   const [loadingTemplate, setLoadingTemplate] = useState(false);
   const renaming = mode === "rename-note" || mode === "rename-folder";
   const [name, setName] = useState(renaming ? baseName(path) : "");
@@ -43,8 +44,7 @@ export default function NameSheet() {
     setLoadingTemplate(true);
     try {
       const tpl = await repo.note(template);
-      const p = readTemplatePrefs();
-      return renderTemplate(tpl.content, { title, now: new Date(), dateFormat: p.dateFormat, timeFormat: p.timeFormat });
+      return renderTemplate(tpl.content, { title, now: new Date(), dateFormat: templatePrefs.dateFormat, timeFormat: templatePrefs.timeFormat });
     } finally {
       setLoadingTemplate(false);
     }

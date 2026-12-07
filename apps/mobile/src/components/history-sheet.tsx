@@ -92,7 +92,7 @@ function VersionRow({ revision: r, onPress }: { revision: RevisionSummary; onPre
 }
 
 function RevisionDiff({ noteId, noteName, revision, onBack }: { noteId: string; noteName: string; revision: RevisionSummary; onBack: () => void }) {
-  const { api, repo, vault } = useData();
+  const { api, vault } = useData();
   const { colors } = useTheme();
   const qc = useQueryClient();
   const cache = useNoteCache();
@@ -101,13 +101,14 @@ function RevisionDiff({ noteId, noteName, revision, onBack }: { noteId: string; 
   const [status, setStatus] = useState<string | null>(null);
 
   const full = useQuery({ queryKey: keys.revision(vault, noteId, revision.id), queryFn: () => h.get(noteId, revision.id), staleTime: Infinity });
-  // The note as saved now is the right-hand side. Pending typing is saved first so the diff and
-  // the restore's base version are the server's latest.
+  // The note as the server has it now is the right-hand side (history lives on the server; the
+  // device copy may hold queued edits). Pending typing is saved first so the diff and the
+  // restore's base version are the server's latest.
   const current = useQuery({
     queryKey: [...keys.history(vault, noteId), "current"],
     queryFn: async () => {
       await openNotes.get(noteId)?.saveNow();
-      return repo.note(noteId);
+      return api.get(noteId);
     },
     staleTime: 0,
   });
@@ -131,10 +132,16 @@ function RevisionDiff({ noteId, noteName, revision, onBack }: { noteId: string; 
     setBusy(hunk ?? "all");
     setStatus(null);
     try {
-      await openNotes.get(noteId)?.saveNow();
+      const session = openNotes.get(noteId);
+      await session?.saveNow();
+      // Edits waiting in the offline outbox would be overwritten by the server's restore.
+      if (session?.state === "queued") throw new Error("This note has edits waiting to sync. Restore once they have been sent.");
       await h.restore(noteId, revision.id, { baseUpdatedAt: current.data.updatedAt, ...(hunk === null ? {} : { hunks: [hunk] }) });
       haptic.success();
-      // The open editor takes the restored text through its session (a live event does the same).
+      // The open editor takes the restored text through its session at once (as a live event
+      // would); the device copy and the cache follow from the server's note.
+      const fresh = await api.get(noteId);
+      openNotes.get(noteId)?.remote(fresh);
       void cache.invalidate(noteId);
       void qc.invalidateQueries({ queryKey: keys.history(vault, noteId) });
       if (hunk === null) {

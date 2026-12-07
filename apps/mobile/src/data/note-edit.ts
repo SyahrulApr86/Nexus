@@ -5,8 +5,9 @@ import { useData } from "./provider";
 
 /**
  * Changes a note's text from outside its editor. An open note takes the change through its
- * session (the editor shows it, autosave sends it, typing is never lost); a closed note is read,
- * changed and saved with the same merge-on-conflict rules. Returns the new text.
+ * session (the editor shows it, autosave sends it, typing is never lost; live, the shared document
+ * carries it). A closed note is read and saved through the repository with the same
+ * merge-on-conflict rules, so offline the change waits in the outbox ("queued"). Returns the new text.
  */
 export function useNoteEdit() {
   const { repo } = useData();
@@ -24,7 +25,8 @@ export function useNoteEdit() {
       if (next === note.content) return next;
       const r = await repo.save(id, next, { content: note.content, updatedAt: note.updatedAt });
       if (r.status === "conflict") throw new Error("This note changed somewhere else. Open it and try again.");
-      cache.update(id, { content: r.content, updatedAt: r.updatedAt });
+      // Queued: the device copy has the text; the server version (updatedAt) moves once it is sent.
+      cache.update(id, r.status === "queued" ? { content: r.content } : { content: r.content, updatedAt: r.updatedAt });
       return r.content;
     },
     [repo, cache],

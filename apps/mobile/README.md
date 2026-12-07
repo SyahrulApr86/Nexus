@@ -65,52 +65,137 @@ src/
 - **New desktop panes.** A new pane from the web app becomes either a root-stack screen (full
   views such as the graph, canvas or history) or a form sheet (side panels and dialogs).
   `app/_layout.tsx` is the one place routes are declared.
-- **Tab groups.** Web tab groups map to a recent-notes switcher (see the matrix below). The phone
+- **Tab groups.** Web tab groups map to the recent notes in the quick switcher (see the matrix below). The phone
   shows one note at a time and keeps a history of the notes you open.
 
 ### Data layer
 
 - **Repository seam.** Screens never call `fetch`. They use the hooks in `data/hooks.ts`, which
   call a `NotesRepository` (`data/repository.ts`).
-- **v1 is remote only.** v1 uses `remoteRepository(api)`: every read is an API request, cached by
-  TanStack Query. Query keys start with the vault (`data/keys.ts`), so switching vaults never
-  shows another vault's data.
-- **Offline (phase 3) plugs in at this seam.** Phase 3 adds a `localFirstRepository` that
-  implements the same interface:
-  - **Reads:** served from `expo-sqlite`.
-  - **Writes:** go to an outbox table.
-  - **Sync:** runs on reconnect and on live events. Search runs locally through FTS5.
+- **Two implementations.** On iOS and Android the `DataProvider` uses `localFirstRepository`
+  (`data/local/repository.ts`). The web target, a layout check, uses `remoteRepository(api)`,
+  where every read is an API request. Both are cached by TanStack Query. Query keys start with
+  the vault (`data/keys.ts`), so switching vaults never shows another vault's data. Queries and
+  mutations run with `networkMode: "always"`, because the device's copy answers without a
+  connection.
 
-  The hooks, NoteSession and screens stay the same. Only the `DataProvider` swaps the
-  implementation.
 - **Autosave.** `NoteSession` (`data/note-session.ts`, unit tested) follows the web workspace's
   rules:
   - Every save sends the version it was based on.
   - A 409, or a live change that arrives while you type, is merged line by line with
     `@nexus/core/merge3`.
   - Edits to the same line open the compare sheet.
-  - Offline text is kept and saved again when the connection returns.
+  - A save the local-first repository queued (offline) answers `queued`. The base stays the
+    server version until the outbox has sent it, and the text the server then holds settles
+    the note to "Saved".
+  - A conflict the outbox held while syncing is shown with the user's text (`restoreConflict`).
 - **Changes from sheets.** Properties, templates and attachments change a note's text outside
   the editor. They call `useNoteEdit()` (`data/note-edit.ts`): an open note (registered in
   `data/open-notes.ts`) takes the change through `NoteSession.edit`, so the editor shows it and
-  autosave sends it; a closed note is read, changed and saved with the same merge rules.
+  autosave sends it (queued in the outbox offline; live, the editor applies it as the smallest
+  edit, which goes into the shared document and the collaboration service saves it). A closed
+  note is read and saved through the repository, so it queues offline too. Version history
+  restores on the server (it needs a connection and waits while edits are queued), then hands
+  the server's note to the open session.
 - **Feature APIs.** History, shares, bookmarks and attachments have their own modules in
   `src/api/` over `api.request` (same session, vault header and errors as the core client).
+  Uploads use React Native's XMLHttpRequest: the global fetch is expo/fetch, whose FormData takes
+  Blobs only.
+
+### Offline (local-first)
+
+`data/local/` holds the device's copy of the vault, in the same shape as the web app's offline
+mode (IndexedDB plus service worker) but in SQLite:
+
+- **The store (`store.ts`, `schema.ts`).** One `expo-sqlite` database per server and user
+  (`databaseName` in `offline.ts`); every row is keyed by vault. It holds:
+  - the server's notes (path, version, content, frontmatter) and folders;
+  - links and tags for backlinks and `tag:` search;
+  - an FTS5 index (`unicode61`, accents removed) of the text as this device sees it, queued edits
+    included;
+  - small per-vault values: the outbox, save bases, held conflicts, ids of notes created offline,
+    the last sync time, the vault list.
+
+  Signing out closes the database and deletes the file, outbox included (`wipeOffline`, called
+  from `auth.tsx`).
+- **Sync (`sync.ts`, one `VaultSync` per open vault).**
+  - **Pull:** `GET /api/notes` gives paths and versions. Notes the server no longer has are
+    dropped. Notes whose version moved are read with `POST /api/notes/batch`, 100 per request;
+    an older server without that route is read note by note.
+  - **When it pulls:** on start, on reconnect, on every `/api/vault/events` batch or resync,
+    when the app returns to the foreground, and when a screen asks for data more than 30 s after
+    the last pull.
+  - **Push:** the outbox replays oldest edit first with `@nexus/core/offline`, the same code the
+    web app runs:
+    - edits are coalesced;
+    - a note created offline gets a temporary id, mapped to the server id once it is created;
+    - folder renames and deletes are checked against the server's tree;
+    - a server error retries with backoff (3 s doubling to 60 s), and losing the connection
+      waits for the next reconnect.
+  - **Queued saves on replay:** a save is sent against the version it was written on. If that
+    version is gone (409), it is merged line by line with the server's text (`merge3`, using the
+    base text kept when the edit was queued). Same-line edits are held as a conflict.
+- **Reads and writes (`repository.ts`).**
+  - **Reads:** come from the copy with the outbox applied on top. Opening a note whose content is
+    not on the device yet reads it at once when online.
+  - **Edits:** an edit goes straight to the server when it can be reached and nothing of that note
+    waits in the outbox. Otherwise it queues: offline, behind earlier queued edits of the same
+    note, or when the request fails without an answer.
+  - **Search:** asks the server online. Offline it runs on the device: FTS5 narrows the notes,
+    then the server's query syntax (`@nexus/core/search-query`) is evaluated in TypeScript
+    (`search.ts`). Supported: words, phrases, `OR`, `-`, `tag:`, `path:`, `file:`,
+    `[prop:value]`, `line:`, `section:`, `task:` and `/regex/`. Not supported: stemming and the
+    typo fallback.
+- **Connectivity (`connectivity.ts`).** The network state from `expo-network` says when there is
+  no connection at all. A request that gets no answer marks the server unreachable even on Wi-Fi.
+  While unreachable, the app probes `GET /api/vault` every 15 s, and any answer counts.
+- **What the user sees.**
+  - **Status line:** `SyncBanner` above the notes list shows "Offline · showing what’s on this
+    device", the number of changes waiting, or notes that need a choice.
+  - **Note status line:** says "Saved on this device · syncs when online" for a queued save.
+  - **Search caption:** says when results came from the device.
+  - **Held conflicts:** open the compare sheet as soon as the note is opened.
+
+### Synced preferences
+
+- **What syncs.** Daily notes (folder, name format, week start), templates and properties (template
+  folder, daily template, date and time formats, how properties show, property types) and
+  attachments (location, folder, link format, listing). Shapes, defaults and cleaning live in
+  `@nexus/core/preferences`; device choices (theme, layout, focus mode) stay on each device.
+- **Server.** One JSON document per user in `user_preference` (migration 0012), read and patched
+  per section through `GET/PATCH /api/preferences`.
+- **Web.** The stores keep a localStorage copy for instant and offline reads, and
+  `prefs/prefs-sync.ts` reconciles them: the first load uploads existing browser values when the
+  server has none, a local change is sent after a short pause, and returning to the tab refetches.
+- **Phone.** `data/preferences.ts` (TanStack Query, optimistic patch) with the last copy in the
+  key-value store, so Today has the right folder and format at start.
+- **Daily-note creation** (`lib/daily.ts`) calls the API directly (`resolve` with create, then the
+  template save). It should route through the offline repository.
 
 ### Editor bridge
 
-- **CodeMirror in a DOM component.** The editor is CodeMirror 6 in an Expo DOM component
-  (`editor/note-editor.dom.tsx`). That is a WebView on iOS and Android, so markdown behaves
-  exactly as it does in the web app.
+- **The web editor, shared.** The editor is CodeMirror 6 in an Expo DOM component
+  (`editor/note-editor.dom.tsx`), a WebView on iOS and Android. Its extensions come from
+  `@nexus/editor` (`packages/editor`), the same code the web editor uses: theme and decorations,
+  live preview, frontmatter and code bands, image embeds, query blocks, typewriter scrolling,
+  collaboration, and the reading-view renderer. The note styles are `@nexus/editor/styles/note.css`;
+  the native palette is mapped to the web app's CSS variables (`cssVariables` in `bridge.ts`).
 - **The contract.** `editor/bridge.ts` lists everything that crosses the bridge:
-  - **Props:** the initial text, note names, theme.
-  - **Callbacks:** debounced `onChange`, `onOpenLink`, `onFocusChange`.
-  - **Imperative methods:** `exec(command)` and `setDoc(text)`.
+  - **Props:** the initial text, note names, theme, mode (live preview, reader, typewriter),
+    the vault's attachment list, the collab service URL.
+  - **Native actions** (the WebView has no session cookie, so these run natively, in
+    `editor/use-editor-host.ts`): attachment bytes as data URLs, embedded notes, `POST /api/query`,
+    note reads and saves for query task boxes, the collab socket, entering and leaving live mode,
+    links, tags and URLs.
+  - **Imperative methods:** `exec(command)`, `setDoc(text)`, `socketEvent(event)`, `refreshQueries()`.
+- **Collaboration.** The web collab session (`@nexus/editor/collab/session`) runs in the WebView
+  with a `WebSocket` stand-in whose frames go over the bridge to a React Native WebSocket opened with
+  the session cookie and the server's origin. Live mode pauses REST saves in `NoteSession`; leaving
+  takes the text back with the web store's rules (poll for the service's write after a graceful
+  leave, merge from the confirmed text after a dropped one). For a development server, set
+  `EXPO_PUBLIC_NEXUS_COLLAB_URL` (for example `ws://10.0.2.2:3001`) and allow that origin in the
+  collab service (`NEXT_PUBLIC_APP_URL`).
 - **Toolbar.** It is native and rides on the keyboard (`react-native-keyboard-controller`).
-- **Adding editor features.** Live preview, embeds, query blocks, attachments and collab cursors
-  will extend `EditorCommand` and the props in `bridge.ts`, rather than adding side channels.
-- **Collaboration.** Yjs runs inside the DOM component. The native side only passes the server
-  URL and session.
 
 ### Theme
 
@@ -132,6 +217,16 @@ src/
   SDK into the server's production graph.
 - **Tests.** `apps/web/tests/integration/mobile-auth.test.ts` covers this with Better Auth's
   origin checks on.
+
+`POST /api/notes/batch` (`apps/web/src/app/api/notes/batch/route.ts`):
+
+- Takes `{ ids }` (1 to 100 note ids) and returns those notes of the active vault, with content,
+  frontmatter and versions, for the offline sync.
+- Ids it does not hold are left out of the answer.
+- **Tests.** `apps/web/tests/integration/notes-batch.test.ts`.
+
+The offline outbox, its folder conflict plans and its replay moved from the web workspace into
+`@nexus/core/offline/*`, so both apps replay edits the same way.
 
 The rest of the API needed no change: React Native's fetch sends neither Origin nor
 Sec-Fetch-Site, and the session travels as a Cookie header.
@@ -168,24 +263,24 @@ from here.
 | Live sync (MCP, other tabs and devices) | done | `/api/vault/events` over expo/fetch; refetch on return to foreground |
 | Search (operators, typo fallback, snippets, sort) | done | Native header search bar, sort menu, highlighted snippets, "Did you mean" |
 | Backlinks | done | Sheet from the note header (with count badge) |
-| Daily notes | partial | Today tab opens/creates `Daily/YYYY-MM-DD`. Todo: custom folder/format and the daily template (they live in browser storage on the web: needs settings sync), calendar month view as a sheet |
-| Vault management and export | partial | Vault switcher sheet. Todo: create, rename, delete vault; export .zip through the share sheet; import from Files |
-| Properties | done | Properties sheet: typed fields (text, list chips, number, checkbox switch, date, date and time), add, rename, change type, remove, URLs open; the web rules from `@nexus/core/markdown` (frontmatter-edit); types picked per key kept in the web `nexus-templates` preference shape. Changes go through the open note session |
-| Settings | partial | Theme, server, account, sign out. Todo: AI chat BYOK keys, MCP tokens, link format, editor and daily/template settings |
-| Tags | partial | Tags show in properties and in search (`#tag`, `tag:`). Todo: tag browser screen (counts, nested tags) under Search |
-| Live preview and reader mode | todo | Live preview as CodeMirror decorations inside the editor DOM component (shares the web extension); reader mode as a toggle in the note header |
-| Offline (IndexedDB + service worker) | todo | Phase 3: SQLite local-first repository behind `NotesRepository`, outbox, FTS5 local search |
-| Attachments: upload, import, rename, move | partial | Attachments sheet (note menu): upload from Photos, Camera or Files into the folder the attachment settings name, embedded at the end of the note as a wikilink or markdown link (choice in the sheet, `nexus-attachments` preference); list with image thumbnails, search, rename or move (links rewritten server side), copy embed link, delete. Rules shared through `@nexus/core/attachments`. Todo: import from a web link (`/api/attachments/import-url`), the location setting UI (root / note folder / named folder; Settings track), images rendered in the editor (editor track) |
-| Command palette | todo | Quick switcher sheet from a header button (notes, then commands), plus iOS/Android app shortcuts |
+| Daily notes | done | Today tab and a calendar month sheet (dots on days with a note) open or create the day's note in the synced folder and name format, filled from the daily template ({{date}} = the note's day). Settings → Daily notes: folder, format, week start, template |
+| Vault management and export | done | Vault switcher sheet, plus Settings → Manage vaults: create, rename, delete (type the name, the web's wording), export .zip through the share sheet, import .zip/.md/.canvas from Files after a dry run that lists replacements |
+| Properties | done | Properties sheet: typed fields (text, list chips, number, checkbox switch, date, date and time), add, rename, change type, remove, URLs open; the web rules from `@nexus/core/markdown` (frontmatter-edit); types picked per key sync with the web (`/api/preferences`, templates.propertyTypes). Changes go through the open note session (queued offline, into the shared document when live) |
+| Settings | done | Theme, server, account, sign out; editor and properties (template folder, date/time formats, how properties show); daily notes; files and link format; AI assistant (bring your own key: presets, test connection, model pick, zero retention, daily caps; the key is never stored on the phone); MCP tokens (create once-shown with copy, list, revoke). Daily, template and attachment settings sync with the web through `/api/preferences` |
+| Tags | done | Tag browser from the Search header: counts, nested levels (#project/alpha), filter, "All notes tagged #x" (nested included) |
+| Live preview and reader mode | done | The web app's live preview (`@nexus/editor/live-preview`) in the editor DOM component, switchable in the note menu; reading view (the web renderer, math, diagrams, embedded notes, task boxes) from the book button in the note header |
+| Offline (IndexedDB + service worker) | done | SQLite copy per user and vault, outbox replayed with `@nexus/core/offline`, batch pull, FTS5 search offline, offline/pending/conflict status line (see Offline) |
+| Attachments: upload, import, rename, move | partial | Images in notes show in the editor and reading view (`![[photo.png|300]]` sizing as on the web; bytes fetched natively and sent as data). Attachments sheet (note menu): upload from Photos, Camera or Files into the folder the synced attachment settings name, embedded at the end of the note as a wikilink or markdown link (link format synced, also switchable in the sheet); list with image thumbnails, search, rename or move (links rewritten server side), copy embed link, delete. Rules shared through `@nexus/core/attachments`. Todo: import from a web link (`/api/attachments/import-url`), opening PDFs, audio and video |
+| Command palette | done | Quick switcher sheet from the Notes header: notes ranked by name then folder, commands, "Create …" for a new name. Home-screen shortcuts (new note, today, search, jump to note) via `expo-quick-actions` |
 | Graph view | todo | Root-stack screen drawn with react-native-skia (or the web graph in a DOM component first) |
 | Canvas | todo | Read-only canvas in a DOM component first; editing later |
-| Collab (Yjs) | todo | y-codemirror inside the editor DOM component, server URL and session passed over the bridge |
-| History and diff | done | Version history sheet from the note menu: kept versions with reason and time, an inline diff against the note now (word changes underlined), "Restore this change" per change and "Restore this version"; pending typing is saved first and the restore names its base version (409 refreshes) |
-| Focus mode | todo | Note header toggle that hides the status line and toolbar (typewriter scroll in the DOM editor) |
-| Query blocks | todo | Rendered by the editor DOM component through `/api/query` |
+| Collab (Yjs) | done | The web collab session and y-codemirror binding run in the editor; the socket is a native WebSocket (it carries the session cookie), bridged frame by frame. Graceful and dropped leaves hand the text back to `NoteSession` with the web store's rules |
+| History and diff | done | Version history sheet from the note menu: kept versions with reason and time, an inline diff against the note now (word changes underlined), "Restore this change" per change and "Restore this version"; pending typing is saved first and the restore names its base version (409 refreshes); needs a connection, and waits while edits are queued in the outbox |
+| Focus mode | done | Note menu → Focus mode hides the header and status line, with a corner button to leave; Typewriter scrolling (the web extension) in the same menu. Remembered on the device |
+| Query blocks | done | The web `<nexus-query>` element in the editor and reading view; requests go through the native side (`POST /api/query` with the session) and refresh when the tree changes |
 | Shares and share dialog | done | Share sheet from the note menu: expiry (never, 1, 7, 30 days), create, the URL handed to the OS share sheet and shown once with Copy, active links with Revoke |
-| Tab groups | todo | Recent-notes switcher (long-press the Notes tab or a header button); split view on tablets |
-| Templates and template picker | done | "Insert template" in the note menu and "New from template" in the New menu: picker over the template folder with fuzzy find; `{{title}}`, `{{date}}`, `{{time}}` filled in, frontmatter merged (`@nexus/core/templates`). Folder and date/time formats read from the `nexus-templates` preference (defaults until a Settings screen edits them) |
+| Tab groups | partial | Recent notes (per vault, on this device) at the top of the quick switcher; long-press removes one. Todo: split view on tablets |
+| Templates and template picker | done | "Insert template" in the note menu and "New from template" in the New menu: picker over the template folder with fuzzy find; `{{title}}`, `{{date}}`, `{{time}}` filled in, frontmatter merged (`@nexus/core/templates`). Template folder and date/time formats from the synced preferences (Settings → Editor and properties). Inserts go through the open note session, so they work offline and live |
 | Bookmarks | partial | Bookmark / Remove bookmark in the note menu; Bookmarks section at the top of the Notes root (long press removes); live events refresh it. Todo: reordering (the web drag order is kept and shown) |
 | AI chat sidebar with proposals | todo | Root-stack chat screen (BYOK key from Settings), proposals rendered as diff cards using the compare sheet's rows |
 

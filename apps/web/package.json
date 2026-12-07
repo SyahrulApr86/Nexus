@@ -33,6 +33,7 @@
     "@lezer/highlight": "^1.2.5",
     "@modelcontextprotocol/server": "2.4.0",
     "@nexus/core": "workspace:*",
+    "@nexus/editor": "workspace:*",
     "better-auth": "^1.7.21",
     "d3-force": "^3.0.1",
     "drizzle-orm": "^0.45.4",

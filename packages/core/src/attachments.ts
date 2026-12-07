@@ -1,49 +1,26 @@
 /**
- * Attachment rules shared by the web workspace and the mobile app: where a new file is uploaded,
- * how its embed is written (Obsidian wikilink or standard markdown), the name a pasted image gets,
- * and how sizes read. Pure functions, no DOM or React.
+ * Attachment rules shared by the web workspace, the editor package and the mobile app: where a new
+ * file is uploaded, how its embed is written (Obsidian wikilink or standard markdown), the name a
+ * pasted image gets, and how sizes read. Pure functions, no DOM or React. The settings they read
+ * are part of the synced preferences (./preferences).
  */
 
-/** Where a new attachment goes, like Obsidian's "Default location for new attachments". */
-export type AttachmentLocation = "root" | "note" | "folder";
+import { DEFAULT_ATTACHMENT_SETTINGS, cleanFolder, parseAttachmentSettings, type AttachmentSettings, type LinkFormat } from "./preferences";
 
-/** How a new embed is written: Obsidian's wikilink or a standard Markdown image/link. */
-export type LinkFormat = "wiki" | "markdown";
-
-export type AttachmentSettings = {
-  location: AttachmentLocation;
-  /** The form of the embed inserted for a new attachment (paste, drop, upload, import). */
-  linkFormat: LinkFormat;
-  /** The named folder, used when `location` is "folder". */
-  folder: string;
-  /** List attachments in the file explorer next to the notes. */
-  show: boolean;
-};
-
-export const DEFAULT_ATTACHMENT_SETTINGS: AttachmentSettings = { location: "folder", linkFormat: "wiki", folder: "Attachments", show: true };
+// The settings themselves (types, defaults, cleaning) belong to the synced preferences document.
+export {
+  DEFAULT_ATTACHMENT_SETTINGS,
+  cleanFolder,
+  type AttachmentLocation,
+  type AttachmentSettings,
+  type LinkFormat,
+} from "./preferences";
 
 export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
-/** Trims a folder setting to a clean vault-relative path ("/Assets/ " → "Assets"). */
-export function cleanFolder(folder: string): string {
-  return folder
-    .split("/")
-    .map((p) => p.trim())
-    .filter((p) => p && p !== "." && p !== "..")
-    .join("/");
-}
-
 /** Saved settings, or the defaults for anything missing or malformed. */
-export function parseSettings(raw: unknown): AttachmentSettings {
-  const d = DEFAULT_ATTACHMENT_SETTINGS;
-  if (!raw || typeof raw !== "object") return d;
-  const r = raw as Partial<Record<keyof AttachmentSettings, unknown>>;
-  const location = r.location === "root" || r.location === "note" || r.location === "folder" ? r.location : d.location;
-  const folder = typeof r.folder === "string" ? cleanFolder(r.folder) : d.folder;
-  const linkFormat = r.linkFormat === "wiki" || r.linkFormat === "markdown" ? r.linkFormat : d.linkFormat;
-  return { location, linkFormat, folder: folder || d.folder, show: typeof r.show === "boolean" ? r.show : d.show };
-}
+export const parseSettings = (raw: unknown): AttachmentSettings => parseAttachmentSettings(raw);
 
 /**
  * The folder a new attachment is uploaded into. `notePath` is the note being edited (no ".md"),

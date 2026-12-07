@@ -20,7 +20,7 @@ const MAX_RETRY = 60_000;
  */
 export function useLiveSync() {
   const { serverUrl, cookie, user } = useAuth();
-  const { vault } = useData();
+  const { vault, offline } = useData();
   const qc = useQueryClient();
 
   useEffect(() => {
@@ -31,7 +31,12 @@ export function useLiveSync() {
     let delay = MIN_RETRY;
 
     const vaultKey = keys.vault(vault);
+    // With the offline store, every change goes through it: the copy is updated first, then the
+    // screens refetch from it (VaultSync.onData). Without it (web target), refetch from the server.
+    const sync = offline?.sync ?? null;
+    const catchUp = () => (sync ? sync.kick(0) : void qc.invalidateQueries({ queryKey: vaultKey }));
     const apply = (changes: VaultChange[]) => {
+      if (sync) return sync.kick(0);
       const plan = planChanges(changes);
       if (plan.tree) void qc.invalidateQueries({ queryKey: keys.tree(vault) });
       for (const id of plan.notes) void qc.invalidateQueries({ queryKey: keys.note(vault, id) });
@@ -52,7 +57,7 @@ export function useLiveSync() {
       controller = new AbortController();
       const parser = new SseParser((e) => {
         if (e.event === "ready") delay = MIN_RETRY;
-        else if (e.event === "resync") void qc.invalidateQueries({ queryKey: vaultKey });
+        else if (e.event === "resync") catchUp();
         else if (e.event === "limit") delay = MAX_RETRY;
         else if (e.event === "changes") {
           try {
@@ -79,7 +84,7 @@ export function useLiveSync() {
           parser.push(decoder.decode(value, { stream: true }));
         }
         // The server closes a stream after 15 minutes: reconnect and catch up on what was missed.
-        void qc.invalidateQueries({ queryKey: vaultKey });
+        catchUp();
         schedule(parser.retry ?? MIN_RETRY);
       } catch {
         if (stopped) return;
@@ -101,7 +106,7 @@ export function useLiveSync() {
       if (s === "active") {
         if (!controller && !timer) {
           delay = MIN_RETRY;
-          void qc.invalidateQueries({ queryKey: vaultKey });
+          catchUp();
           void connect();
         }
       } else stop();
@@ -113,5 +118,5 @@ export function useLiveSync() {
       sub.remove();
       stop();
     };
-  }, [serverUrl, cookie, user, vault, qc]);
+  }, [serverUrl, cookie, user, vault, qc, offline]);
 }

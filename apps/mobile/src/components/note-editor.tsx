@@ -1,17 +1,20 @@
 import { MenuView } from "@react-native-menu/menu";
 import { router, Stack } from "expo-router";
-import { Ellipsis, Link as LinkIcon, ListTree } from "lucide-react-native";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { BookOpen, Ellipsis, Link as LinkIcon, ListTree, Minimize2, PencilLine } from "lucide-react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native";
 import type { NoteDetail } from "@/api/types";
 import { useBookmarks, useToggleBookmark } from "@/data/bookmarks";
 import { useNote, useTree, useTreeActions } from "@/data/hooks";
 import { useData } from "@/data/provider";
 import { useNoteSession } from "@/data/use-note-session";
-import type { EditorCommand, EditorHandle, EditorTheme } from "@/editor/bridge";
+import type { EditorCommand, EditorHandle, EditorMode, EditorTheme } from "@/editor/bridge";
 import { MAX_LINK_SUGGESTIONS } from "@/editor/bridge";
 import NoteEditorDom from "@/editor/note-editor.dom";
+import { setEditorPrefs, useEditorPrefs } from "@/editor/prefs";
 import { EditorToolbar } from "@/editor/toolbar";
+import { quiet, useEditorHost } from "@/editor/use-editor-host";
 import { confirm, notify } from "@/lib/confirm";
 import { haptic } from "@/lib/haptics";
 import { parentOf } from "@/lib/tree";
@@ -46,6 +49,7 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
   const { repo } = useData();
   const actions = useTreeActions();
   const editor = useRef<EditorHandle | null>(null);
+  const insets = useSafeAreaInsets();
   const [focused, setFocused] = useState(false);
   const [mergedNotice, setMergedNotice] = useState(false);
 
@@ -60,6 +64,18 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     setTimeout(() => setMergedNotice(false), 4000);
   }, []);
   const { state, session } = useNoteSession(n, setDoc, onMerged);
+  const host = useEditorHost({ noteId: n.id, session, editor, ready });
+  const editorPrefs = useEditorPrefs();
+  const [reader, setReader] = useState(false);
+  const mode = useMemo<EditorMode>(
+    () => ({ livePreview: editorPrefs.livePreview, reader, typewriter: editorPrefs.typewriter }),
+    [editorPrefs.livePreview, editorPrefs.typewriter, reader],
+  );
+  const focusMode = editorPrefs.focus;
+  // Query results follow changes made elsewhere (the tree refetches on live events).
+  useEffect(() => {
+    if (ready.current && typeof editor.current?.refreshQueries === "function") quiet(editor.current.refreshQueries());
+  }, [tree.dataUpdatedAt]);
   // Sent to the editor once: later text goes through setDoc, so the WebView is not sent the whole
   // note again on every render.
   const [initialDoc] = useState(() => session.text);
@@ -71,27 +87,15 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
   }, [tree.data]);
 
   const editorTheme = useMemo<EditorTheme>(
-    () => ({
-      scheme,
-      background: colors.sheet,
-      text: colors.text,
-      slate: colors.slate,
-      fog: colors.fog,
-      accent: colors.accent,
-      accentInk: colors.accentInk,
-      markInk: colors.markInk,
-      highlight: colors.highlight,
-      hairline: colors.hairline,
-      raised: colors.raised,
-      active: colors.active,
-      fontScale: Math.min(PixelRatio.getFontScale(), 2),
-    }),
+    () => ({ scheme, palette: colors, fontScale: Math.min(PixelRatio.getFontScale(), 2) }),
     [colors, scheme],
   );
 
   const openLink = useCallback(
     async (target: string) => {
       try {
+        // A link into this note (`[[#Heading]]`): nothing to open.
+        if (!target) return;
         await session.saveNow();
         const found = await repo.resolve(target);
         if (found) return router.push({ pathname: "/note/[id]", params: { id: found.id } });
@@ -133,12 +137,40 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
         { id: "attachments", title: "Attachments…", image: Platform.select({ ios: "paperclip", default: undefined }) },
         { id: "share", title: "Share…", image: Platform.select({ ios: "square.and.arrow.up", default: undefined }) },
         { id: "history", title: "Version history", image: Platform.select({ ios: "clock.arrow.circlepath", default: undefined }) },
+        {
+          id: "view",
+          title: "View",
+          image: Platform.select({ ios: "slider.horizontal.3", default: undefined }),
+          subactions: [
+            {
+              id: "live-preview",
+              title: "Live preview",
+              state: editorPrefs.livePreview ? "on" : "off",
+              image: Platform.select({ ios: "eye", default: undefined }),
+            },
+            {
+              id: "focus",
+              title: "Focus mode",
+              state: focusMode ? "on" : "off",
+              image: Platform.select({ ios: "rectangle.expand.vertical", default: undefined }),
+            },
+            {
+              id: "typewriter",
+              title: "Typewriter scrolling",
+              state: editorPrefs.typewriter ? "on" : "off",
+              image: Platform.select({ ios: "text.aligncenter", default: undefined }),
+            },
+          ],
+        },
         { id: "rename", title: "Rename", image: Platform.select({ ios: "pencil", default: undefined }) },
         { id: "move", title: "Move to…", image: Platform.select({ ios: "folder", default: undefined }) },
         { id: "delete", title: "Delete", attributes: { destructive: true }, image: Platform.select({ ios: "trash", default: undefined }) },
       ]}
       onPressAction={async ({ nativeEvent }) => {
         const e = nativeEvent.event;
+        if (e === "live-preview") return setEditorPrefs({ livePreview: !editorPrefs.livePreview });
+        if (e === "focus") return setEditorPrefs({ focus: !focusMode });
+        if (e === "typewriter") return setEditorPrefs({ typewriter: !editorPrefs.typewriter });
         if (e === "bookmark" || e === "unbookmark") {
           haptic.tap();
           toggleBookmark.mutate(
@@ -170,8 +202,18 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
       <Stack.Screen
         options={{
           title: title ?? n.name,
+          // Focus mode: the note alone, with one way out in the corner.
+          headerShown: !focusMode,
           headerRight: () => (
             <View style={styles.headerActions}>
+              <HeaderButton
+                label={reader ? "Edit note" : "Read note"}
+                icon={reader ? PencilLine : BookOpen}
+                onPress={() => {
+                  haptic.tap();
+                  setReader((r) => !r);
+                }}
+              />
               <HeaderButton
                 label={`Linked mentions, ${backlinks}`}
                 icon={LinkIcon}
@@ -184,7 +226,18 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           ),
         }}
       />
-      <SaveStatus state={state} folder={parentOf(n.path)} noteId={n.id} />
+      {focusMode ? null : <SaveStatus state={state} folder={parentOf(n.path)} noteId={n.id} peers={host.collabStatus.peers} />}
+      {focusMode ? (
+        <Pressable
+          onPress={() => setEditorPrefs({ focus: false })}
+          accessibilityRole="button"
+          accessibilityLabel="Leave focus mode"
+          hitSlop={8}
+          style={[styles.focusExit, { top: insets.top + space[2], backgroundColor: colors.raised, borderColor: colors.mist }]}
+        >
+          <Icon icon={Minimize2} size={18} tone="slate" />
+        </Pressable>
+      ) : null}
       {mergedNotice ? (
         <View style={[styles.notice, { backgroundColor: colors.raised, borderColor: colors.mist }]} accessibilityLiveRegion="polite">
           <View style={[styles.noticeDot, { backgroundColor: colors.accent }]} />
@@ -194,11 +247,13 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
       <View style={styles.editor}>
         <NoteEditorDom
           ref={editor as never}
+          {...host.props}
           initialDoc={initialDoc}
           noteNames={noteNames}
           theme={editorTheme}
+          mode={mode}
           onChange={async (text) => session.change(text)}
-          onOpenLink={openLink}
+          onOpenLink={async (target) => openLink(target)}
           onFocusChange={async (f) => setFocused(f)}
           onReady={onReady}
           dom={{
@@ -211,17 +266,9 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           }}
         />
       </View>
-      <EditorToolbar visible={focused} onCommand={onCommand} />
+      <EditorToolbar visible={focused && !reader} onCommand={onCommand} />
     </View>
   );
-}
-
-/**
- * Bridge calls return a promise that rejects when the WebView is gone (the screen is closing);
- * nothing is lost then, the session holds the text.
- */
-function quiet(result: unknown) {
-  if (result && typeof (result as Promise<unknown>).catch === "function") (result as Promise<unknown>).catch(() => undefined);
 }
 
 function HeaderButton({ label, icon, onPress, badge }: { label: string; icon: typeof LinkIcon; onPress?: () => void; badge?: number }) {
@@ -261,4 +308,15 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   noticeDot: { width: 6, height: 6, borderRadius: 3 },
+  focusExit: {
+    position: "absolute",
+    right: space[3],
+    zIndex: 3,
+    width: touch.min,
+    height: touch.min,
+    borderRadius: touch.min / 2,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

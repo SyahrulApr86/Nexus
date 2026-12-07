@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "@/components/button";
+import { DiffLine } from "@/components/diff-line";
 import { EmptyState } from "@/components/states";
 import { Text } from "@/components/text";
 import { useConflict } from "@/data/conflicts";
@@ -109,24 +110,9 @@ function Key({ color, label }: { color: string; label: string }) {
 
 function DiffRow({ row, hunkStart, usingTheirs, onToggle }: { row: Row; hunkStart: boolean; usingTheirs: boolean; onToggle: (h: number) => void }) {
   const { colors } = useTheme();
-  if (row.kind === "gap")
-    return (
-      <Text variant="meta" tone="fog" style={styles.gap}>
-        {row.count} unchanged {row.count === 1 ? "line" : "lines"}
-      </Text>
-    );
-  if (row.kind === "same")
-    return (
-      <Text variant="code" tone="slate" style={styles.line}>
-        {row.text || " "}
-      </Text>
-    );
-  const theirs = row.kind === "del";
-  const bg = theirs ? colors.highlight : colors.accentWash;
-  const dim = theirs ? !usingTheirs : usingTheirs;
   return (
     <View>
-      {hunkStart ? (
+      {hunkStart && "hunk" in row ? (
         <Pressable
           onPress={() => onToggle(row.hunk)}
           accessibilityRole="switch"
@@ -139,18 +125,8 @@ function DiffRow({ row, hunkStart, usingTheirs, onToggle }: { row: Row; hunkStar
           </Text>
         </Pressable>
       ) : null}
-      <Text
-        variant="code"
-        style={[styles.line, { backgroundColor: bg, opacity: dim ? 0.55 : 1 }]}
-        accessibilityLabel={`${theirs ? "Other version" : "This phone"}: ${row.text || "empty line"}`}
-      >
-        {row.segments.map((s, i) => (
-          <Text key={i} variant="code" style={s.changed ? { textDecorationLine: "underline", fontFamily: undefined } : undefined}>
-            {s.text}
-          </Text>
-        ))}
-        {row.text ? "" : " "}
-      </Text>
+      {/* The side that will not be kept for this change is dimmed. */}
+      <DiffLine row={row} oldLabel="Other version" newLabel="This phone" dimOld={!usingTheirs} dimNew={usingTheirs} />
     </View>
   );
 }
@@ -164,8 +140,6 @@ const styles = StyleSheet.create({
   key: { flexDirection: "row", alignItems: "center", gap: space[2] },
   swatch: { width: 12, height: 12, borderRadius: 2 },
   list: { paddingVertical: space[2] },
-  line: { paddingHorizontal: space[4], paddingVertical: 2, fontSize: 13, lineHeight: 19 },
-  gap: { paddingHorizontal: space[4], paddingVertical: space[2] },
   hunkBar: { minHeight: touch.min, justifyContent: "center", paddingHorizontal: space[4], borderTopWidth: StyleSheet.hairlineWidth, marginTop: space[2] },
   actions: { padding: space[4], gap: space[2], borderTopWidth: StyleSheet.hairlineWidth },
   row2: { flexDirection: "row", gap: space[2] },

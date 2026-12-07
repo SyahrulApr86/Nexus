@@ -1,8 +1,9 @@
 import { MenuView } from "@react-native-menu/menu";
 import { FlashList } from "@shopify/flash-list";
-import { router, Stack } from "expo-router";
-import { ArrowDownUp, SearchX, TextSearch } from "lucide-react-native";
-import { memo, useCallback, useDeferredValue, useEffect, useState } from "react";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { ArrowDownUp, Hash, SearchX, TextSearch } from "lucide-react-native";
+import { memo, useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
+import type { SearchBarCommands } from "react-native-screens";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { SearchHit, SearchSort } from "@/api/types";
 import { Icon } from "@/components/icon";
@@ -12,6 +13,7 @@ import { Text } from "@/components/text";
 import { useSearch } from "@/data/hooks";
 import { parentOf } from "@/lib/tree";
 import { space, touch } from "@/theme/tokens";
+import type { LocalSearchResult } from "@/data/local/repository";
 import { useTheme } from "@/theme/theme";
 
 const SORTS: { id: SearchSort; title: string }[] = [
@@ -24,10 +26,21 @@ const SORTS: { id: SearchSort; title: string }[] = [
 /** Full-text search through the server's engine (operators, typo fallback, snippets), like the web search pane. */
 export default function SearchScreen() {
   const { colors, scheme } = useTheme();
-  const [input, setInput] = useState("");
+  // A tapped #tag in a note opens search with `tag:name` (editor/use-editor-host.ts).
+  const { q } = useLocalSearchParams<{ q?: string }>();
+  const [input, setInput] = useState(() => q ?? "");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SearchSort>("relevance");
   const deferredSort = useDeferredValue(sort);
+  const bar = useRef<SearchBarCommands>(null);
+  const [seenQ, setSeenQ] = useState(q);
+  if (q !== seenQ) {
+    setSeenQ(q);
+    if (q) setInput(q);
+  }
+  useEffect(() => {
+    if (q) bar.current?.setText(q);
+  }, [q]);
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(input), 250);
@@ -41,6 +54,7 @@ export default function SearchScreen() {
     <Stack.Screen
       options={{
         headerSearchBarOptions: {
+          ref: bar,
           placeholder: "Search notes",
           autoCapitalize: "none",
           onChangeText: (e) => setInput(e.nativeEvent.text),
@@ -50,6 +64,11 @@ export default function SearchScreen() {
           headerIconColor: colors.slate,
           tintColor: colors.accent,
         },
+        headerLeft: () => (
+          <Pressable onPress={() => router.push("/search/tags")} accessibilityRole="button" accessibilityLabel="Tags" hitSlop={8} style={styles.headerButton}>
+            <Icon icon={Hash} size={22} tone="accentInk" />
+          </Pressable>
+        ),
         headerRight: () => (
           <MenuView
             title="Sort by"
@@ -93,6 +112,7 @@ export default function SearchScreen() {
               {r.hits.length}
               {r.hasMore ? "+" : ""} {r.hits.length === 1 ? "match" : "matches"}
               {r.fuzzy ? " · close spellings" : ""}
+              {(r as LocalSearchResult).local ? " · searched on this device (offline)" : ""}
             </Text>
             {r.suggestion ? (
               <Pressable accessibilityRole="button" onPress={() => setInput(r.suggestion!)} hitSlop={8}>

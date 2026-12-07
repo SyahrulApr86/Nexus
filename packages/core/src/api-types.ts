@@ -127,6 +127,16 @@ export type NoteDetail = {
   backlinks: Backlink[];
 };
 
+/** POST /api/notes/batch: the notes to read, at most NOTES_BATCH_MAX per request. */
+export const NOTES_BATCH_MAX = 100;
+export const NotesBatchBody = z.object({ ids: z.array(Id).min(1).max(NOTES_BATCH_MAX) });
+
+/** A note as POST /api/notes/batch returns it: NoteDetail without backlinks (a phone computes them locally). */
+export type SyncNote = Omit<NoteDetail, "backlinks">;
+
+/** POST /api/notes/batch: the requested notes that exist in the vault; unknown ids are left out. */
+export type NotesBatchResult = { notes: SyncNote[] };
+
 /** POST /api/notes (the path may get " 1", " 2"… when taken). */
 export type CreatedNote = { id: string; path: string; name: string };
 

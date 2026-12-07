@@ -17,12 +17,16 @@ export type { SaveState };
  * comes back.
  */
 export function useNoteSession(note: NoteDetail, setDoc: (text: string) => void, onMerged: () => void) {
-  const { repo } = useData();
+  const { repo, offline } = useData();
   const cache = useNoteCache();
   const [state, setState] = useState<SaveState>("saved");
   const [session] = useState(() => {
     const created: NoteSession = new NoteSession(note.id, note, {
         save: (id, content, base) => repo.save(id, content, base),
+        fetchNote: async (id) => {
+          const fresh = await repo.note(id);
+          return { content: fresh.content, updatedAt: fresh.updatedAt };
+        },
         setDoc,
         onState: setState,
         onMerged,
@@ -36,6 +40,7 @@ export function useNoteSession(note: NoteDetail, setDoc: (text: string) => void,
             mine: () => created.text,
             resolve: (choice) => {
               clearConflict(note.id);
+              void offline?.sync.clearConflict(note.id);
               resolve(choice);
             },
           });
@@ -46,12 +51,33 @@ export function useNoteSession(note: NoteDetail, setDoc: (text: string) => void,
 
   // Keep the callbacks current without recreating the session (it holds unsaved text).
   useEffect(() => {
-    session.update({ save: (id, content, base) => repo.save(id, content, base), setDoc, onMerged });
+    session.update({
+      save: (id, content, base) => repo.save(id, content, base),
+      fetchNote: async (id) => {
+        const fresh = await repo.note(id);
+        return { content: fresh.content, updatedAt: fresh.updatedAt };
+      },
+      setDoc,
+      onMerged,
+    });
   }, [session, repo, setDoc, onMerged]);
 
   useEffect(() => session.remote(note), [session, note]);
 
   useEffect(() => openNotes.register(session), [session]);
+  // An edit from this device that the outbox could not merge while syncing: ask now, on open,
+  // or as soon as the replay holds it while the note is open.
+  useEffect(() => {
+    if (!offline) return;
+    const show = () => {
+      const held = offline.sync.heldConflict(note.id);
+      if (held) session.restoreConflict(held.mine, held.theirs);
+    };
+    void offline.sync.ready.then(show);
+    return offline.session.onConflict((id) => {
+      if (id === offline.sync.resolveId(note.id)) show();
+    });
+  }, [offline, session, note.id]);
 
   useEffect(() => {
     const app = AppState.addEventListener("change", (s) => {

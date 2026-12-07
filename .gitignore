@@ -62,3 +62,6 @@ apps/web/data/
 !.taste-skill/app/
 .taste-skill/app/*
 !.taste-skill/app/direction.json
+
+# Per-worktree tool caches (Metro, TMPDIR for parallel builds)
+.cache/

@@ -7,6 +7,7 @@ packages:
 # Dependency build scripts are denied by default. None are needed:
 # @prisma/client and better-sqlite3 are unused optional peers of better-auth,
 # and esbuild (drizzle-kit) resolves its platform binary without postinstall.
+# @parcel/watcher (Jest/Metro in apps/mobile) ships prebuilt binaries as optional packages.
 allowBuilds:
   '@parcel/watcher': false
   '@prisma/client': false

@@ -242,6 +242,29 @@ export async function getNote(vaultId: string, id: string) {
   return { ...rest, backlinks };
 }
 
+/**
+ * Several notes at once, for a device that keeps a copy of the vault (the mobile app's offline
+ * store): one query instead of one request per note. Ids from another vault, or that no longer
+ * exist, are left out rather than refused, so a stale list still syncs what it can.
+ */
+export async function getNotesBatch(vaultId: string, ids: string[]) {
+  if (!ids.length) return [];
+  return db
+    .select({
+      id: note.id,
+      vaultId: note.vaultId,
+      path: note.path,
+      name: note.name,
+      content: note.content,
+      frontmatter: note.frontmatter,
+      createdAt: note.createdAt,
+      updatedAt: note.updatedAt,
+    })
+    .from(note)
+    .where(and(eq(note.vaultId, vaultId), inArray(note.id, ids)))
+    .orderBy(asc(note.path));
+}
+
 /* ------------------------------------------------------------------ */
 /* Unlinked mentions                                                   */
 /* ------------------------------------------------------------------ */

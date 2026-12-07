@@ -19,8 +19,8 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Text } from "@/components/text";
 import { keys } from "@/data/keys";
 import { useNoteEdit } from "@/data/note-edit";
+import { usePatchPreferences, usePreferences } from "@/data/preferences";
 import { useData } from "@/data/provider";
-import { readAttachmentSettings, setAttachmentSettings } from "@/lib/attachment-settings";
 import { confirm, notify } from "@/lib/confirm";
 import { haptic } from "@/lib/haptics";
 import { fonts, radius, space, touch } from "@/theme/tokens";
@@ -49,7 +49,9 @@ export default function AttachmentsSheet() {
   const a = useMemo(() => attachmentsApi(api), [api]);
   const key = keys.attachments(vault);
   const list = useQuery({ queryKey: key, queryFn: () => a.all(), staleTime: 0 });
-  const [settings, setSettings] = useState(readAttachmentSettings);
+  // Upload folder and link format follow the user across devices (synced preferences).
+  const settings = usePreferences().attachments;
+  const patchPrefs = usePatchPreferences();
   const [status, setStatus] = useState<string | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -62,8 +64,7 @@ export default function AttachmentsSheet() {
   }, [list.data, q]);
 
   const setFormat = (linkFormat: LinkFormat) => {
-    setAttachmentSettings({ linkFormat });
-    setSettings(readAttachmentSettings());
+    patchPrefs.mutate({ attachments: { linkFormat } }, { onError: (e) => setStatus(`Couldn’t save the link format. ${messageOf(e)}`) });
     haptic.tap();
   };
 

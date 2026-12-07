@@ -9,10 +9,10 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Text } from "@/components/text";
 import { useTree } from "@/data/hooks";
 import { useNoteEdit } from "@/data/note-edit";
+import { usePreferences } from "@/data/preferences";
 import { useData } from "@/data/provider";
 import { notify } from "@/lib/confirm";
 import { haptic } from "@/lib/haptics";
-import { readTemplatePrefs } from "@/lib/template-prefs";
 import { fonts, radius, space, touch } from "@/theme/tokens";
 import { useTheme } from "@/theme/theme";
 
@@ -47,7 +47,8 @@ export default function TemplatePicker() {
   const { repo } = useData();
   const tree = useTree();
   const edit = useNoteEdit();
-  const [prefs] = useState(readTemplatePrefs);
+  // Template folder and date/time formats follow the user across devices (synced preferences).
+  const prefs = usePreferences().templates;
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 

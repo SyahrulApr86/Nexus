@@ -51,15 +51,13 @@ export function createApi(config: ApiConfig) {
     const cookie = await config.cookie();
     if (cookie) headers.Cookie = cookie;
     if (vault) headers[VAULT_HEADER] = vault;
-    // A FormData body (attachment uploads) sets its own multipart Content-Type with the boundary.
-    const form = typeof FormData !== "undefined" && init.body instanceof FormData;
-    if (init.body !== undefined && !form) headers["Content-Type"] = "application/json";
+    if (init.body !== undefined) headers["Content-Type"] = "application/json";
     let res: Response;
     try {
       res = await doFetch(config.baseUrl() + path, {
         method: init.method ?? "GET",
         headers,
-        body: init.body === undefined ? undefined : form ? (init.body as FormData) : JSON.stringify(init.body),
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
         // The cookie is set by hand above; a platform cookie jar must not add or replace it. Without
         // one (the web build in development) the browser's same-origin cookie is used.
         credentials: cookie ? "omit" : "same-origin",
@@ -78,7 +76,7 @@ export function createApi(config: ApiConfig) {
   }
 
   return {
-    /** Any endpoint, with the session, vault and error handling above (the feature modules in src/api use it). */
+    /** Any endpoint, with the session, vault and error handling above, for API modules kept in their own files (./sync.ts, ./history.ts, …). */
     request: req,
     /** For URLs the app hands to a native view (an image source): the server, session and vault headers. */
     endpoint: async (path: string) => {
@@ -127,6 +125,8 @@ export function createApi(config: ApiConfig) {
     rmdir: (path: string) => req<unknown>(`/api/folders?path=${encodeURIComponent(path)}`, { method: "DELETE" }),
     vaults: () => req<VaultSummary[]>("/api/vaults", { vault: null }),
     vault: () => req<{ id: string; name: string }>("/api/vault"),
+    /** Server address and session, for downloads that are not JSON (vault export). */
+    config,
   };
 }
 

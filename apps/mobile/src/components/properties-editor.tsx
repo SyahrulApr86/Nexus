@@ -17,9 +17,9 @@ import { useState } from "react";
 import { Linking, Platform, Pressable, StyleSheet, Switch, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useNoteEdit } from "@/data/note-edit";
+import { usePatchPreferences, usePreferences } from "@/data/preferences";
 import { confirm, notify } from "@/lib/confirm";
 import { haptic } from "@/lib/haptics";
-import { readPropertyTypes, setPropertyType } from "@/lib/property-types";
 import { fonts, radius, space, touch } from "@/theme/tokens";
 import { useTheme } from "@/theme/theme";
 import { Button } from "./button";
@@ -51,7 +51,10 @@ export function PropertiesEditor({ noteId, initial }: { noteId: string; initial:
   const { colors } = useTheme();
   const edit = useNoteEdit();
   const [md, setMd] = useState(initial);
-  const [types, setTypes] = useState(readPropertyTypes);
+  // The type picked per property name follows the user across devices (synced preferences).
+  const types = usePreferences().templates.propertyTypes;
+  const patchPrefs = usePatchPreferences();
+  const setPropertyType = (key: string, type: PropType) => patchPrefs.mutate({ templates: { propertyTypes: { ...types, [key]: type } } });
   const [adding, setAdding] = useState(false);
   const props = readProperties(md, types);
   const keys = props.properties.map((p) => p.key);
@@ -70,7 +73,6 @@ export function PropertiesEditor({ noteId, initial }: { noteId: string; initial:
   const setValue = (p: Property, value: PropValue, type = p.type) => commit((text) => setProperty(text, p.key, value, type), `${p.key} updated`);
   const changeType = (p: Property, type: PropType) => {
     setPropertyType(p.key, type);
-    setTypes(readPropertyTypes());
     void setValue(p, convertValue(p.value, type), type);
   };
 
@@ -108,7 +110,6 @@ export function PropertiesEditor({ noteId, initial }: { noteId: string; initial:
             onCancel={() => setAdding(false)}
             onAdd={async (key, type) => {
               setPropertyType(key, type);
-              setTypes(readPropertyTypes());
               if (await commit((text) => setProperty(text, key, type === "list" ? [] : type === "checkbox" ? false : null, type), `${key} added`)) setAdding(false);
             }}
           />
