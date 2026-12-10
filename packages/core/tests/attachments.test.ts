@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { appendEmbeds, embedLink, uploadFolder, DEFAULT_ATTACHMENT_SETTINGS } from "../src/attachments";
 
 describe("appendEmbeds", () => {
-  it("puts each embed on its own line after the note", () => {
-    expect(appendEmbeds("Hello", ["a.png", "Assets/b c.png"])).toBe("Hello\n![[a.png]]\n![[Assets/b c.png]]\n");
+  it("starts a new paragraph after the note, one embed per line", () => {
+    expect(appendEmbeds("Hello", ["a.png", "Assets/b c.png"])).toBe("Hello\n\n![[a.png]]\n![[Assets/b c.png]]\n");
   });
-  it("does not add a blank line when the note already ends with one", () => {
-    expect(appendEmbeds("Hello\n", ["a.png"])).toBe("Hello\n![[a.png]]\n");
+  it("keeps exactly one blank line whatever the note ends with", () => {
+    expect(appendEmbeds("Hello\n", ["a.png"])).toBe("Hello\n\n![[a.png]]\n");
+    expect(appendEmbeds("![[a.png]]\n\n\n", ["b.png"])).toBe("![[a.png]]\n\n![[b.png]]\n");
   });
   it("makes an empty note the embeds", () => {
     expect(appendEmbeds("", ["a.png"], "markdown")).toBe("![a](a.png)\n");
