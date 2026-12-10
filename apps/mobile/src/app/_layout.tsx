@@ -2,7 +2,7 @@ import { Stack, ThemeProvider as NavigationThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { StyleSheet } from "react-native";
+import { LogBox, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { AuthProvider, useAuth } from "@/auth/auth";
@@ -15,6 +15,10 @@ import { headerOptions, navigationTheme } from "@/theme/navigation";
 import { ThemeProvider, useTheme } from "@/theme/theme";
 
 void SplashScreen.preventAutoHideAsync();
+// expo's DOM wrapper sends the editor's props with injectJavaScript as soon as it mounts, before
+// the native WebView can be found, and drops the promise; it sends them again once the page is
+// ready, so nothing is lost. Only the development error overlay showed it, on every note opened.
+LogBox.ignoreLogs(["Call to function 'DomWebView.injectJavaScript' has been rejected"]);
 
 export default function RootLayout() {
   const fontsReady = useAppFonts();
