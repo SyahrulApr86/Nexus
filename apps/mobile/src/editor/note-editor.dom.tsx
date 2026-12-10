@@ -7,7 +7,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
-import { diffText } from "@nexus/core/markdown";
+import { blockTargetAt, diffText, newBlockId } from "@nexus/core/markdown";
 import { imageEmbeds, refreshImages } from "@nexus/editor/attachments/image-embeds";
 import { bindCollab, collabExtensions, collabSlots } from "@nexus/editor/collab/binding";
 import { collabSnapshot, configureCollab, setCollabHost, subscribeCollab } from "@nexus/editor/collab/session";
@@ -75,6 +75,8 @@ type Props = {
   onOpenTag: (tag: string) => Promise<void>;
   /** An attachment the editor cannot show inline (PDF, audio, video, other files): the native viewer. */
   onOpenAttachment: (path: string) => Promise<void>;
+  /** A heading or block link to put on the clipboard; `kind` "none" when the cursor is on neither. */
+  onCopyLink: (link: string, kind: "heading" | "block" | "none") => Promise<void>;
   onFocusChange: (focused: boolean) => Promise<void>;
   /** The editor exists and its handle works; text that changed before this is sent again. */
   onReady: () => Promise<void>;
@@ -532,6 +534,26 @@ export default function NoteEditor(props: Props) {
           case "blur":
             v.contentDOM.blur();
             return;
+          case "copyBlockLink": {
+            const doc = v.state.doc.toString();
+            const t = blockTargetAt(doc, v.state.doc.lineAt(v.state.selection.main.head).number - 1);
+            if (t.kind === "none") {
+              void live.current.onCopyLink("", "none");
+              return;
+            }
+            let link: string;
+            if (t.kind === "heading") link = `[[${cmd.name}#${t.text}]]`;
+            else {
+              const id = t.id ?? newBlockId(doc);
+              if (!t.id) {
+                const line = v.state.doc.line(t.line + 1);
+                v.dispatch({ changes: { from: line.to, insert: `${/\s$/.test(line.text) ? "" : " "}^${id}` }, userEvent: "input.blockid" });
+              }
+              link = `[[${cmd.name}#^${id}]]`;
+            }
+            void live.current.onCopyLink(link, t.kind);
+            return;
+          }
           case "scrollToLine": {
             const l = v.state.doc.line(Math.min(Math.max(0, cmd.line) + 1, v.state.doc.lines));
             v.dispatch({ selection: { anchor: l.from }, effects: EditorView.scrollIntoView(l.from, { y: "start", yMargin: 80 }) });

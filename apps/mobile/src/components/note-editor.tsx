@@ -160,6 +160,17 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     [tree.data, dailyCfg, thisDay, flash],
   );
 
+  // "Copy block link": the editor works out the link (adding a block id if needed), the phone copies it.
+  const onCopyLink = useCallback(
+    async (link: string, kind: "heading" | "block" | "none") => {
+      if (kind === "none" || !link) return flash("Put the cursor on a heading or paragraph first");
+      await Clipboard.setStringAsync(link);
+      haptic.tap();
+      flash(kind === "heading" ? "Heading link copied" : "Block link copied");
+    },
+    [flash],
+  );
+
   const onCommand = useCallback((c: EditorCommand) => {
     if (typeof editor.current?.exec === "function") quiet(editor.current.exec(c));
   }, []);
@@ -220,6 +231,7 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
         { id: "rename", title: "Rename", image: Platform.select({ ios: "pencil", default: undefined }) },
         { id: "move", title: "Move to…", image: Platform.select({ ios: "folder", default: undefined }) },
         { id: "copy-path", title: "Copy path", image: Platform.select({ ios: "doc.on.clipboard", default: undefined }) },
+        ...(canvas || reader ? [] : [{ id: "block-link", title: "Copy block link", image: Platform.select({ ios: "link", default: undefined }) }]),
         // visual track: this note's neighbourhood, and the assistant with this note as context
         { id: "graph", title: "Local graph", image: Platform.select({ ios: "point.3.connected.trianglepath.dotted", default: undefined }) },
         { id: "assistant", title: "Ask the assistant", image: Platform.select({ ios: "bubble.left.and.text.bubble.right", default: undefined }) },
@@ -243,6 +255,10 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           await Clipboard.setStringAsync(canvas ? n.path : `${n.path}.md`);
           haptic.tap();
           return flash("Path copied");
+        }
+        if (e === "block-link") {
+          if (typeof editor.current?.exec === "function") quiet(editor.current.exec({ type: "copyBlockLink", name: n.name }));
+          return;
         }
         if (e === "daily-prev" || e === "daily-next") {
           await session.saveNow();
@@ -330,6 +346,7 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           }}
           onOpenLink={async (target) => openLink(target)}
           onFocusChange={async (f) => setFocused(f)}
+          onCopyLink={onCopyLink}
           onReady={onReady}
           dom={{
             style: { flex: 1, backgroundColor: colors.sheet },
