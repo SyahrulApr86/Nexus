@@ -21,6 +21,8 @@ const network = {
   isOnline: () => onlineManager.isOnline(),
   subscribe: (fn: (online: boolean) => void) => onlineManager.subscribe(fn),
 };
+/** How often the network state is read while the phone looks offline. */
+const OFFLINE_POLL_MS = 5_000;
 const DataContext = createContext<DataValue | null>(null);
 
 if (Platform.OS !== "web") {
@@ -28,7 +30,18 @@ if (Platform.OS !== "web") {
   AppState.addEventListener("change", (s) => focusManager.setFocused(s === "active"));
   onlineManager.setEventListener((setOnline) => {
     const sub = Network.addNetworkStateListener((s) => setOnline(s.isConnected !== false));
-    return () => sub.remove();
+    // The change event is not always delivered (seen on Android when airplane mode ends with the
+    // app in the foreground), so while offline the state is also read every few seconds.
+    const poll = setInterval(() => {
+      if (onlineManager.isOnline() || AppState.currentState !== "active") return;
+      Network.getNetworkStateAsync()
+        .then((s) => s.isConnected !== false && setOnline(true))
+        .catch(() => {});
+    }, OFFLINE_POLL_MS);
+    return () => {
+      sub.remove();
+      clearInterval(poll);
+    };
   });
 }
 
