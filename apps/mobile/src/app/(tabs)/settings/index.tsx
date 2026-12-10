@@ -5,8 +5,9 @@ import { useAuth } from "@/auth/auth";
 import { Section, SettingsRow } from "@/components/settings-row";
 import { useVaults } from "@/data/hooks";
 import { usePreferences } from "@/data/preferences";
+import { useData } from "@/data/provider";
+import { confirmSignOut } from "@/data/sign-out";
 import { useActiveVault } from "@/data/vault-store";
-import { confirm } from "@/lib/confirm";
 import { space } from "@/theme/tokens";
 import { useTheme, type ThemeChoice } from "@/theme/theme";
 
@@ -19,6 +20,7 @@ const THEMES: { id: ThemeChoice; label: string }[] = [
 export default function SettingsScreen() {
   const { colors, choice, setChoice } = useTheme();
   const { user, serverUrl, signOut } = useAuth();
+  const { offline } = useData();
   const vaults = useVaults();
   const prefs = usePreferences();
   const active = useActiveVault();
@@ -84,8 +86,8 @@ export default function SettingsScreen() {
           danger
           last
           onPress={async () => {
-            if (await confirm({ title: "Sign out?", body: "Notes stay on the server. You can sign in again any time.", confirm: "Sign out", danger: true }))
-              await signOut();
+            const plain = { title: "Sign out?", body: "Notes stay on the server. You can sign in again any time.", confirm: "Sign out" };
+            if (await confirmSignOut(offline?.session ?? null, plain)) await signOut();
           }}
         />
       </Section>

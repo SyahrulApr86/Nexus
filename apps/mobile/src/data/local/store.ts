@@ -118,6 +118,22 @@ export class LocalStore {
     ]);
   }
 
+  /**
+   * What only this device has, across every vault: queued edits not yet on the server and edits
+   * the server held as conflicts. Sign-out deletes the file, so it asks before losing these.
+   */
+  async unsynced(): Promise<{ queued: number; conflicts: number }> {
+    const rows = await this.sql.all<{ key: string; value: string }>("SELECT key, value FROM kv WHERE key IN ('outbox', 'conflicts')");
+    let queued = 0;
+    let conflicts = 0;
+    for (const r of rows) {
+      const v = JSON.parse(r.value) as unknown;
+      if (r.key === "outbox") queued += Array.isArray(v) ? v.length : 0;
+      else conflicts += v && typeof v === "object" ? Object.keys(v).length : 0;
+    }
+    return { queued, conflicts };
+  }
+
   /* ---------------- reads ---------------- */
 
   async tree(vault: string): Promise<NoteTree> {

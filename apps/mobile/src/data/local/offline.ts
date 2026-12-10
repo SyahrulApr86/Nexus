@@ -70,6 +70,16 @@ export class OfflineSession {
     return this.current;
   }
 
+  /**
+   * Edits only this phone has (queued, or held as conflicts), across every vault of this account.
+   * The open vault's in-memory count wins when its last write has not reached the file yet.
+   */
+  async unsynced(): Promise<number> {
+    const stored = await (await this.store).unsynced().catch(() => ({ queued: 0, conflicts: 0 }));
+    const s = this.status.get();
+    return Math.max(stored.queued + stored.conflicts, s.queued + s.conflicts);
+  }
+
   /** Held conflicts as they appear (the open note screen shows its own at once). */
   onConflict(fn: (id: string) => void) {
     this.conflictListeners.add(fn);
