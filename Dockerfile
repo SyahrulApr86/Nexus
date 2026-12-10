@@ -2,7 +2,7 @@
 
 # Monorepo build: the web app and collab service live in apps/web, shared code in packages/core.
 
-FROM node:24-alpine AS base
+FROM node:25-alpine AS base
 RUN corepack enable
 WORKDIR /app
 
@@ -31,7 +31,7 @@ RUN node collab/build.mjs
 # --- One-shot migration runner (docker compose service "migrate") ---
 # Only the migration script, the SQL files and the two packages it imports (neither has runtime
 # dependencies). Built from deps it carried the whole workspace store, mobile packages included (3.5 GB).
-FROM node:24-alpine AS migrate
+FROM node:25-alpine AS migrate
 WORKDIR /app/apps/web
 COPY --from=deps /app/apps/web/node_modules/drizzle-orm ./node_modules/drizzle-orm
 COPY --from=deps /app/apps/web/node_modules/postgres ./node_modules/postgres
@@ -40,7 +40,7 @@ COPY --from=deps /app/apps/web/scripts/migrate.mjs ./scripts/migrate.mjs
 CMD ["node", "scripts/migrate.mjs"]
 
 # --- Minimal runtime image ---
-FROM node:24-alpine AS runner
+FROM node:25-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
