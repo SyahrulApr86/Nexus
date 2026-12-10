@@ -1,4 +1,5 @@
 import type { NoteTree, NoteListItem } from "@/api/types";
+import type { SortOrder } from "./explorer-sort";
 
 export type FolderEntry =
   | { kind: "folder"; path: string; name: string; noteCount: number }
@@ -14,11 +15,12 @@ export const joinPath = (folder: string, name: string) => (folder ? `${folder}/$
 const byName = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
 /**
- * The direct children of `folder` ("" is the vault root): subfolders first, then notes, each in
- * name order the way a file manager sorts (case-insensitive, numbers by value). A folder that
- * exists only because a note path runs through it is listed too.
+ * The direct children of `folder` ("" is the vault root): subfolders first, then notes. Names sort
+ * the way a file manager does (case-insensitive, numbers by value); `sort` is the web explorer's
+ * order: folders follow the name direction, notes the chosen order. A folder that exists only
+ * because a note path runs through it is listed too.
  */
-export function folderEntries(tree: NoteTree, folder: string): FolderEntry[] {
+export function folderEntries(tree: NoteTree, folder: string, sort: SortOrder = "name-asc"): FolderEntry[] {
   const prefix = folder ? `${folder}/` : "";
   const counts = new Map<string, number>();
   const notes: NoteListItem[] = [];
@@ -39,9 +41,13 @@ export function folderEntries(tree: NoteTree, folder: string): FolderEntry[] {
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
   }
+  const dir = sort === "name-desc" ? -1 : 1;
   const folders: FolderEntry[] = [...counts.entries()]
-    .sort(([a], [b]) => byName.compare(a, b))
+    .sort(([a], [b]) => dir * byName.compare(a, b))
     .map(([name, noteCount]) => ({ kind: "folder", path: prefix + name, name, noteCount }));
-  notes.sort((a, b) => byName.compare(a.name, b.name));
+  const time = (n: NoteListItem) => Date.parse(n.updatedAt) || 0;
+  if (sort === "modified-desc") notes.sort((a, b) => time(b) - time(a) || byName.compare(a.name, b.name));
+  else if (sort === "modified-asc") notes.sort((a, b) => time(a) - time(b) || byName.compare(a.name, b.name));
+  else notes.sort((a, b) => dir * byName.compare(a.name, b.name));
   return [...folders, ...notes.map((note) => ({ kind: "note" as const, note }))];
 }

@@ -3,11 +3,12 @@ import { emptyCanvas, serializeCanvas } from "@nexus/core/canvas"; // visual tra
 import { FlashList } from "@shopify/flash-list";
 import { router, Stack } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { ChevronLeft, Command, FilePlus, FolderOpen, MessageCircle, Plus, Waypoints } from "lucide-react-native";
+import { ArrowUpDown, ChevronLeft, Command, FilePlus, FolderOpen, MessageCircle, Plus, Waypoints } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
 import { AccessibilityInfo, Platform, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { useTree, useTreeActions } from "@/data/hooks";
 import { confirm, notify } from "@/lib/confirm";
+import { SORT_ORDERS, setSortOrder, useSortOrder } from "@/lib/explorer-sort";
 import { haptic } from "@/lib/haptics";
 import { baseName, folderEntries, parentOf, type FolderEntry } from "@/lib/tree";
 import { space, touch } from "@/theme/tokens";
@@ -44,7 +45,8 @@ export function NoteBrowser({ folder, pane }: { folder: string; pane?: BrowserPa
   const actions = useTreeActions();
   const [refreshing, setRefreshing] = useState(false);
 
-  const entries = useMemo(() => (tree.data ? folderEntries(tree.data, folder) : []), [tree.data, folder]);
+  const sort = useSortOrder();
+  const entries = useMemo(() => (tree.data ? folderEntries(tree.data, folder, sort) : []), [tree.data, folder, sort]);
   const title = folder ? baseName(folder) : "Notes";
 
   const onAction = useCallback(
@@ -205,9 +207,22 @@ export function NoteBrowser({ folder, pane }: { folder: string; pane?: BrowserPa
             {folder ? null : <BookmarksSection />}
             {entries.length ? (
               <View style={[styles.caption, { borderBottomColor: colors.hairline }]}>
-                <Text variant="meta" tone="fog" style={styles.tabular}>
+                <Text variant="meta" tone="fog" style={[styles.tabular, styles.flex]}>
                   {summary(entries)}
                 </Text>
+                <MenuView
+                  title="Sort by"
+                  themeVariant={scheme}
+                  actions={SORT_ORDERS.map((o) => ({ id: o.id, title: o.title, state: o.id === sort ? "on" : "off" }))}
+                  onPressAction={({ nativeEvent }) => {
+                    const next = SORT_ORDERS.find((o) => o.id === nativeEvent.event);
+                    if (next) setSortOrder(next.id);
+                  }}
+                >
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Sort order: ${SORT_ORDERS.find((o) => o.id === sort)?.title}`} hitSlop={10} style={styles.sortButton}>
+                    <Icon icon={ArrowUpDown} size={16} tone="slate" />
+                  </Pressable>
+                </MenuView>
               </View>
             ) : null}
           </>
@@ -237,8 +252,10 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   headerButton: { minWidth: touch.min, minHeight: touch.min, alignItems: "center", justifyContent: "center" },
   headerActions: { flexDirection: "row", alignItems: "center" },
+  flex: { flex: 1 },
+  sortButton: { minWidth: touch.min, minHeight: 28, alignItems: "flex-end", justifyContent: "center" },
   paneHeader: { flexDirection: "row", alignItems: "center", gap: space[1], paddingHorizontal: space[2], minHeight: touch.min + 8, borderBottomWidth: StyleSheet.hairlineWidth },
   paneTitle: { flex: 1, paddingHorizontal: space[2] },
-  caption: { paddingHorizontal: space[4], paddingVertical: space[2], borderBottomWidth: StyleSheet.hairlineWidth },
+  caption: { flexDirection: "row", alignItems: "center", paddingHorizontal: space[4], paddingVertical: space[1], borderBottomWidth: StyleSheet.hairlineWidth },
   tabular: { fontVariant: ["tabular-nums"] },
 });

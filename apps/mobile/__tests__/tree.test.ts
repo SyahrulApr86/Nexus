@@ -23,6 +23,14 @@ describe("folderEntries", () => {
     ]);
   });
 
+  it("follows the explorer's sort order", () => {
+    const ids = (sort: Parameters<typeof folderEntries>[2]) => folderEntries(tree, "", sort).map((x) => (x.kind === "folder" ? `d:${x.path}` : `n:${x.note.id}`));
+    expect(ids("name-desc")).toEqual(["d:Projects", "d:Empty", "d:Daily", "n:1", "n:5"]);
+    // Folders keep name order; notes by modified time (Inbox 12-01, apple 12-02).
+    expect(ids("modified-desc")).toEqual(["d:Daily", "d:Empty", "d:Projects", "n:5", "n:1"]);
+    expect(ids("modified-asc")).toEqual(["d:Daily", "d:Empty", "d:Projects", "n:1", "n:5"]);
+  });
+
   it("counts notes inside each folder, nested included", () => {
     const e = folderEntries(tree, "");
     const projects = e.find((x) => x.kind === "folder" && x.path === "Projects");
