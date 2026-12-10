@@ -11,6 +11,8 @@ WORKDIR /app
 # in the image. `pnpm fetch` needs nothing but the lockfile, so it is skipped until that changes.
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# pnpm checks that every patch named in pnpm-workspace.yaml exists, even for packages the image skips.
+COPY patches ./patches
 RUN --mount=type=cache,id=nexus-pnpm,target=/pnpm-store --mount=type=cache,id=nexus-pnpm-cache,target=/root/.cache/pnpm \
     pnpm fetch --frozen-lockfile --store-dir /pnpm-store
 COPY . .
