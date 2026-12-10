@@ -21,7 +21,9 @@ export type EditorCommand =
   | { type: "indent" }
   | { type: "outdent" }
   | { type: "focus" }
-  | { type: "blur" };
+  | { type: "blur" }
+  /** Brings a 0-based line to the top of the view with the cursor at its start (the outline). */
+  | { type: "scrollToLine"; line: number };
 
 /** Colours and type the editor draws with: the native palette (theme/tokens.ts), mapped to the web app's CSS variables. */
 export type EditorTheme = {

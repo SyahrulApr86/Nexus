@@ -70,7 +70,9 @@ function RootStack() {
         <Stack.Protected guard={!!user}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="note/[id]" options={{ title: "" }} />
-          <Stack.Screen name="backlinks/[id]" options={{ ...sheet, title: "Linked mentions" }} />
+          <Stack.Screen name="backlinks/[id]" options={{ ...sheet, title: "Backlinks" }} />
+          <Stack.Screen name="outgoing/[id]" options={{ ...sheet, title: "Outgoing links" }} />
+          <Stack.Screen name="outline/[id]" options={{ ...sheet, title: "Outline" }} />
           <Stack.Screen name="properties/[id]" options={{ ...sheet, title: "Properties" }} />
           <Stack.Screen name="conflict/[id]" options={{ ...sheet, sheetAllowedDetents: [1], title: "Compare versions" }} />
           <Stack.Screen name="vaults" options={{ ...sheet, title: "Vaults" }} />

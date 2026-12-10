@@ -503,6 +503,11 @@ export default function NoteEditor(props: Props) {
           case "blur":
             v.contentDOM.blur();
             return;
+          case "scrollToLine": {
+            const l = v.state.doc.line(Math.min(Math.max(0, cmd.line) + 1, v.state.doc.lines));
+            v.dispatch({ selection: { anchor: l.from }, effects: EditorView.scrollIntoView(l.from, { y: "start", yMargin: 80 }) });
+            return;
+          }
           case "undo":
             undo(v);
             break;

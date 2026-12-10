@@ -6,7 +6,7 @@ import { api, type Mention, type TagCount, type NoteRef } from "./api";
 import { shallowEqual, useWorkspaceActions, useWorkspaceSelector, type CachedNote } from "./store";
 import { Bar, nf, useShown } from "./ui";
 import { extractHeadings } from "@nexus/core/markdown";
-import { extractWikiLinks } from "@nexus/core/links";
+import { outgoingTargets } from "@nexus/core/links";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -275,18 +275,7 @@ export function BacklinksView() {
 /* ---------------- Outgoing links ---------------- */
 
 /** Distinct link targets, one per line (a target never holds a line break). */
-const targetsOf = fromText((content) => {
-  const seen = new Set<string>();
-  return extractWikiLinks(content)
-    .filter((l) => {
-      const k = l.target.toLowerCase();
-      if (!l.target || seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    })
-    .map((l) => l.target)
-    .join("\n");
-});
+const targetsOf = fromText((content) => outgoingTargets(content).join("\n"));
 
 export function OutgoingView() {
   const actions = useWorkspaceActions();
