@@ -19,6 +19,7 @@ import NoteEditorDom from "@/editor/note-editor.dom";
 import { setEditorPrefs, useEditorPrefs } from "@/editor/prefs";
 import { EditorToolbar } from "@/editor/toolbar";
 import { quiet, useEditorHost } from "@/editor/use-editor-host";
+import { useWhileAlive } from "@/editor/while-alive";
 import { confirm, notify } from "@/lib/confirm";
 import { useOpenLink } from "@/lib/open-link";
 import { haptic } from "@/lib/haptics";
@@ -70,6 +71,15 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
   // The DOM component's handle has no methods until its WebView has loaded: until then the text is
   // only recorded in the session, and onReady sends it.
   const ready = useRef(false);
+  // After unmount a bridge call fails inside expo's DOM proxy, which drops the native promise, so
+  // the rejection ("DomWebView.injectJavaScript rejected") is unhandled and out of reach of quiet().
+  // Late callers (a socket closing, a save landing) check `ready` first.
+  useEffect(
+    () => () => {
+      ready.current = false;
+    },
+    [],
+  );
   const setDoc = useCallback((text: string) => {
     if (ready.current && typeof editor.current?.setDoc === "function") quiet(editor.current.setDoc(text));
   }, []);
@@ -78,6 +88,7 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
   }, [flash]);
   const { state, session } = useNoteSession(n, setDoc, onMerged);
   const host = useEditorHost({ noteId: n.id, session, editor, ready });
+  const hostActions = useWhileAlive(host.props);
   const { openAttachment } = host;
   const editorPrefs = useEditorPrefs();
   const [reader, setReader] = useState(false);
@@ -178,6 +189,17 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     ready.current = true;
     if (session.text !== initialDoc && typeof editor.current?.setDoc === "function") quiet(editor.current.setDoc(session.text));
   }, [session, initialDoc]);
+  // Every action the editor can call, answered only while this screen is mounted (see whileAlive).
+  const editorActions = useWhileAlive({
+    onChange: async (text: string) => {
+      session.change(text);
+      recount(text);
+    },
+    onOpenLink: async (target: string) => openLink(target),
+    onFocusChange: async (f: boolean) => setFocused(f),
+    onCopyLink,
+    onReady,
+  });
   const backlinks = n.backlinks.length;
   const bookmarks = useBookmarks();
   const toggleBookmark = useToggleBookmark();
@@ -335,19 +357,12 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
       <View style={styles.editor}>
         <NoteEditorDom
           ref={editor as never}
-          {...host.props}
+          {...hostActions}
+          {...editorActions}
           initialDoc={initialDoc}
           noteNames={noteNames}
           theme={editorTheme}
           mode={mode}
-          onChange={async (text) => {
-            session.change(text);
-            recount(text);
-          }}
-          onOpenLink={async (target) => openLink(target)}
-          onFocusChange={async (f) => setFocused(f)}
-          onCopyLink={onCopyLink}
-          onReady={onReady}
           dom={{
             style: { flex: 1, backgroundColor: colors.sheet },
             containerStyle: { flex: 1 },

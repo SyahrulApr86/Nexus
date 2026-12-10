@@ -88,3 +88,13 @@ it("applies a save the server accepted", async () => {
   expect(await s.note("v", "a")).toMatchObject({ content: "new [[Link]]", contentAt: "t2", updatedAt: "t2" });
   expect(await s.backlinks("v", { id: "l", name: "Link", path: "Link" })).toHaveLength(1);
 });
+
+it("counts edits only this device has, across vaults, for the sign-out warning", async () => {
+  const s = await store();
+  expect(await s.unsynced()).toEqual({ queued: 0, conflicts: 0 });
+  await s.set("v", "outbox", [{ kind: "save" }, { kind: "create" }]);
+  await s.set("w", "outbox", [{ kind: "save" }]);
+  await s.set("w", "conflicts", { a: {}, b: {} });
+  await s.set("w", "bases", { a: {} });
+  expect(await s.unsynced()).toEqual({ queued: 3, conflicts: 2 });
+});

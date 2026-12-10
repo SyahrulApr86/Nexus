@@ -76,7 +76,10 @@ describeDb("notes", () => {
 
       const n = await getNote(v.a, target.id);
       expect(n).toMatchObject({ id: target.id, path: "Area/Target", name: "Target", content: "# Target" });
-      expect(n).not.toHaveProperty("search");
+      // Only the client fields: none of the generated search columns leave the server.
+      expect(Object.keys(n).sort()).toEqual(
+        ["backlinks", "content", "createdAt", "frontmatter", "id", "name", "path", "updatedAt", "vaultId"],
+      );
       expect(n.backlinks).toEqual([
         { id: byName.id, path: "Notes/By name", name: "By name", context: "Read [[target|the target]] first." },
         { id: byPath.id, path: "Notes/By path", name: "By path", context: "See [[Area/Target#Section]]" },

@@ -1,4 +1,4 @@
-import { MenuView, type MenuAction } from "@react-native-menu/menu";
+import { MenuView, type MenuAction, type MenuComponentRef } from "@react-native-menu/menu";
 import { formatSize } from "@nexus/core/attachments";
 import { ChevronRight, File, FileAudio, FileImage, FileText, FileVideo, Folder } from "lucide-react-native";
 import { memo, useRef } from "react";
@@ -59,6 +59,9 @@ const FOLDER_MENU: MenuAction[] = [
 export const EntryRow = memo(function EntryRow({ entry, onAction, selected }: Props) {
   const { colors, scheme } = useTheme();
   const swipe = useRef<SwipeableMethods>(null);
+  // Android: the Pressable takes the touch, so the menu's own long press never fired and a long
+  // press opened the entry instead. The row opens the menu itself (iOS keeps the native gesture).
+  const menuRef = useRef<MenuComponentRef>(null);
   const isFolder = entry.kind === "folder";
   const name = entry.kind === "note" ? entry.note.name : entry.name;
   const meta =
@@ -86,6 +89,7 @@ export const EntryRow = memo(function EntryRow({ entry, onAction, selected }: Pr
   return (
     <ReanimatedSwipeable ref={swipe} renderRightActions={renderRight} overshootRight={false} friction={1.6} rightThreshold={48}>
       <MenuView
+        ref={menuRef}
         actions={menu}
         shouldOpenOnLongPress
         title={name}
@@ -94,6 +98,7 @@ export const EntryRow = memo(function EntryRow({ entry, onAction, selected }: Pr
       >
         <Pressable
           onPress={() => onAction(entry, "open")}
+          onLongPress={Platform.OS === "android" ? () => menuRef.current?.show() : undefined}
           accessibilityRole="button"
           accessibilityLabel={isFolder ? `Folder ${name}, ${meta}` : entry.kind === "attachment" ? `${name}, ${meta}` : `${name}, edited ${meta}`}
           accessibilityHint={isFolder ? "Opens the folder" : entry.kind === "attachment" ? "Opens the file" : "Opens the note"}

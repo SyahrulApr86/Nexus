@@ -8,6 +8,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { AuthProvider, useAuth } from "@/auth/auth";
 import { DataProvider } from "@/data/provider";
 import { useLiveSync } from "@/live/use-live-sync";
+import { NoticeToast } from "@/components/notice-toast";
 import { RecentTracker } from "@/components/recent-tracker";
 import { SheetLayout, sheetNeedsInset } from "@/components/sheet-layout";
 import { useAppFonts } from "@/theme/fonts";
@@ -15,9 +16,11 @@ import { headerOptions, navigationTheme } from "@/theme/navigation";
 import { ThemeProvider, useTheme } from "@/theme/theme";
 
 // Expo's DOM component wrapper sends props and native-action results to the editor WebView with
-// injectJavaScript and does not catch the rejection when that WebView has just been removed (leaving
-// a note). Nothing is lost then: the note session saved on the native side already.
-LogBox.ignoreLogs(["Unable to find the 'DomWebView' view with tag"]);
+// injectJavaScript and does not catch the rejection when the WebView cannot be found: just removed
+// (leaving a note), or, on Android, not yet registered when the wrapper first sends its props on
+// mount. Nothing is lost: the props go again once the page is ready, and the note session saved on
+// the native side already. iOS and Android word the error differently.
+LogBox.ignoreLogs(["Unable to find the 'DomWebView' view with tag", "Call to function 'DomWebView.injectJavaScript' has been rejected"]);
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -105,6 +108,7 @@ function RootStack() {
           <Stack.Screen name="graph-settings" options={{ ...sheet, sheetAllowedDetents: [0.6, 1], title: "Graph settings" }} />
         </Stack.Protected>
       </Stack>
+      <NoticeToast />
     </NavigationThemeProvider>
   );
 }

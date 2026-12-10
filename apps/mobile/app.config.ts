@@ -36,7 +36,9 @@ const config: ExpoConfig = {
       foregroundImage: "./assets/images/android-icon-foreground.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
-    predictiveBackGestureEnabled: true,
+    // Off: with Android's OnBackInvokedCallback on, the back button never reaches React Native's
+    // BackHandler (so navigation never sees it) and every Back closed the app, sheets included.
+    predictiveBackGestureEnabled: false,
     softwareKeyboardLayoutMode: "resize",
     // Notes and sessions live on the server; nothing on the phone should land in a cloud backup.
     allowBackup: false,

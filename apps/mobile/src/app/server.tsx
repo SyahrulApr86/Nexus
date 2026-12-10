@@ -1,17 +1,20 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useAuth } from "@/auth/auth";
 import { DEFAULT_SERVER, normalizeServerUrl } from "@/auth/server-url";
 import { Button } from "@/components/button";
 import { Field } from "@/components/field";
 import { Text } from "@/components/text";
+import { useData } from "@/data/provider";
+import { confirmSignOut } from "@/data/sign-out";
 import { space } from "@/theme/tokens";
 
 /** Point the app at a self-hosted Nexus server. Signed in, switching signs out of the current one first. */
 export default function ServerSheet() {
   const { serverUrl, setServerUrl, user, signOut } = useAuth();
+  const { offline } = useData();
   const [value, setValue] = useState(serverUrl);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,10 +40,8 @@ export default function ServerSheet() {
       }
     };
     if (!user) return apply();
-    Alert.alert("Switch server?", "You will be signed out of this server. Unsaved notes are saved first.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Switch", style: "destructive", onPress: () => void apply() },
-    ]);
+    const plain = { title: "Switch server?", body: "You will be signed out of this server. Your notes stay on it.", confirm: "Switch" };
+    if (await confirmSignOut(offline?.session ?? null, plain)) await apply();
   };
 
   return (

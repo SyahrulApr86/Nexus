@@ -63,14 +63,18 @@ export function embedInsert(
 }
 
 /**
- * Appends embeds to the end of a note, each on a line of its own, keeping one newline between the
- * note's last line and the first embed. Used where there is no caret (the mobile attachments sheet).
+ * Appends embeds to the end of a note as a new paragraph (one blank line after the note's text),
+ * each embed on a line of its own. Without the blank line an embed added to a note that already
+ * ends in one joined its paragraph, so two uploads read as a single block. Used where there is no
+ * caret (the mobile attachments sheet).
  */
 export function appendEmbeds(note: string, paths: readonly string[], format: LinkFormat = "wiki"): string {
   if (!paths.length) return note;
   const lines = paths.map((p) => embedLink(p, format)).join("\n");
-  if (!note) return `${lines}\n`;
-  return `${note}${note.endsWith("\n") ? "" : "\n"}${lines}\n`;
+  // Only trailing blank lines go: "- " (an empty list item) keeps its space.
+  const body = note.replace(/(\s*\n)+$/, "");
+  if (!body) return `${lines}\n`;
+  return `${body}\n\n${lines}\n`;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
