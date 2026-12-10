@@ -99,10 +99,6 @@ export function useEditorHost({
   );
   const query = useCallback((body: { source: string; since?: string }) => postQuery(config, body), [config]);
 
-  const onOpenUrl = useCallback(async (href: string) => {
-    if (/^https?:/i.test(href)) await WebBrowser.openBrowserAsync(href).catch(() => undefined);
-    else if (/^mailto:/i.test(href)) await Linking.openURL(href).catch(() => undefined);
-  }, []);
   // Attachments open in the viewer sheet (image, PDF, audio, video, or "open in another app").
   const lookup = useMemo(() => createAttachmentLookup(attachments), [attachments]);
   const showAttachment = useCallback((path: string, mime: string) => {
@@ -117,6 +113,16 @@ export function useEditorHost({
       return true;
     },
     [lookup, showAttachment],
+  );
+  const onOpenUrl = useCallback(
+    async (href: string) => {
+      if (/^https?:/i.test(href)) await WebBrowser.openBrowserAsync(href).catch(() => undefined);
+      else if (/^mailto:/i.test(href)) await Linking.openURL(href).catch(() => undefined);
+      // `[clip](clip.mp4)` or `![](doc.pdf)`: a relative link names a file in the vault, which the
+      // viewer opens (a WebView has no page to send it to).
+      else if (!/^[a-z][a-z\d+.-]*:/i.test(href)) openAttachment(decodeHref(href.split(/[?#]/)[0]));
+    },
+    [openAttachment],
   );
   const onOpenAttachment = useCallback(
     async (path: string) => {
@@ -238,4 +244,12 @@ export function useEditorHost({
  */
 export function quiet(result: unknown) {
   if (result && typeof (result as Promise<unknown>).catch === "function") (result as Promise<unknown>).catch(() => undefined);
+}
+
+function decodeHref(s: string) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }

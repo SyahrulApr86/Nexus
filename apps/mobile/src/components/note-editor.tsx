@@ -16,6 +16,7 @@ import { useNoteSession } from "@/data/use-note-session";
 import type { EditorCommand, EditorHandle, EditorMode, EditorTheme } from "@/editor/bridge";
 import { MAX_LINK_SUGGESTIONS } from "@/editor/bridge";
 import NoteEditorDom from "@/editor/note-editor.dom";
+import type { HotkeyAction } from "@/editor/hotkeys";
 import { setEditorPrefs, useEditorPrefs } from "@/editor/prefs";
 import { EditorToolbar } from "@/editor/toolbar";
 import { quiet, useEditorHost } from "@/editor/use-editor-host";
@@ -182,6 +183,24 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     [flash],
   );
 
+  // App shortcuts from a hardware keyboard (the web's, see editor/hotkeys.ts).
+  const onHotkey = useCallback(
+    async (action: HotkeyAction) => {
+      if (action === "save") return void session.saveNow();
+      if (action === "toggle-reader") return setReader((r) => !r);
+      if (action === "focus") return setEditorPrefs({ focus: !focusMode });
+      await session.saveNow();
+      if (action === "back") return router.canGoBack() ? router.back() : undefined;
+      if (action === "switcher" || action === "commands") return router.push("/switcher");
+      if (action === "new-note") return router.push({ pathname: "/name", params: { mode: "new-note", folder: parentOf(n.path) } });
+      if (action === "graph") return router.push("/graph");
+      if (action === "today") return router.navigate("/today");
+      if (action === "search") return router.navigate("/search");
+      if (action === "settings") return router.navigate("/settings");
+    },
+    [session, focusMode, n.path],
+  );
+
   const onCommand = useCallback((c: EditorCommand) => {
     if (typeof editor.current?.exec === "function") quiet(editor.current.exec(c));
   }, []);
@@ -197,6 +216,7 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     },
     onOpenLink: async (target: string) => openLink(target),
     onFocusChange: async (f: boolean) => setFocused(f),
+    onHotkey,
     onCopyLink,
     onReady,
   });

@@ -51,6 +51,13 @@ describe("createApi", () => {
     expect(err.data).toMatchObject({ note: { content: "theirs" } });
   });
 
+  it("shows the server's sentence, not its error code, when both are sent", async () => {
+    const { api } = setup([json({ error: "not_found", message: "The provider doesn’t know that model or address." }, 404)]);
+    await expect(api.tree()).rejects.toMatchObject({ status: 404, message: "The provider doesn’t know that model or address." });
+    const plain = setup([json({ error: "Note not found" }, 404)]);
+    await expect(plain.api.tree()).rejects.toMatchObject({ message: "Note not found" });
+  });
+
   it("reports a network failure as offline (status 0)", async () => {
     const { api } = setup([new TypeError("Network request failed")]);
     await expect(api.tree()).rejects.toMatchObject({ status: 0 });
