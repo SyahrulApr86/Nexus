@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { Button } from "@/components/button";
 import { Field } from "@/components/field";
@@ -94,7 +94,7 @@ export default function NameSheet() {
   };
 
   return (
-    <KeyboardAwareScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <Scroller contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: template && mode === "new-note" ? "New from template" : t.title }} />
       {folder && !renaming ? (
         <Text variant="meta" tone="fog">
@@ -122,9 +122,16 @@ export default function NameSheet() {
       <View style={styles.actions}>
         <Button label={t.action} variant="primary" onPress={() => void submit()} busy={busy} />
       </View>
-    </KeyboardAwareScrollView>
+    </Scroller>
   );
 }
+
+/**
+ * This sheet sizes itself to its contents. On Android react-native-screens already lifts such a
+ * sheet above the keyboard; KeyboardAwareScrollView then added the keyboard's height again as
+ * padding and scrolled the field out of the visible part, so the sheet showed up blank.
+ */
+const Scroller = Platform.OS === "android" ? ScrollView : KeyboardAwareScrollView;
 
 const styles = StyleSheet.create({
   content: { padding: space[5], gap: space[3] },
