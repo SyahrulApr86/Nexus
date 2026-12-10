@@ -370,8 +370,7 @@ export default function NoteEditor(props: Props) {
           EditorView.lineWrapping,
           noteTheme,
           // The phone's own measure and padding: the note fills the screen, the toolbar rides on the keyboard.
-          // Prec.high: noteTheme comes first in this list, so without it the shared theme's
-          // zero side padding won and the text ran into the screen edges.
+          // Prec.high: among themes the earlier one wins, so without it noteTheme's padding (4px 0) applies.
           Prec.high(EditorView.theme({
             "&": { fontSize: "inherit" },
             ".cm-content": { padding: "12px 20px 40vh", maxWidth: "46rem", margin: "0 auto" },

@@ -10,15 +10,19 @@ import { DataProvider } from "@/data/provider";
 import { useLiveSync } from "@/live/use-live-sync";
 import { NoticeToast } from "@/components/notice-toast";
 import { RecentTracker } from "@/components/recent-tracker";
+import { SheetLayout, sheetNeedsInset } from "@/components/sheet-layout";
 import { useAppFonts } from "@/theme/fonts";
 import { headerOptions, navigationTheme } from "@/theme/navigation";
 import { ThemeProvider, useTheme } from "@/theme/theme";
 
+// Expo's DOM component wrapper sends props and native-action results to the editor WebView with
+// injectJavaScript and does not catch the rejection when the WebView cannot be found: just removed
+// (leaving a note), or, on Android, not yet registered when the wrapper first sends its props on
+// mount. Nothing is lost: the props go again once the page is ready, and the note session saved on
+// the native side already. iOS and Android word the error differently.
+LogBox.ignoreLogs(["Unable to find the 'DomWebView' view with tag", "Call to function 'DomWebView.injectJavaScript' has been rejected"]);
+
 void SplashScreen.preventAutoHideAsync();
-// expo's DOM wrapper sends the editor's props with injectJavaScript as soon as it mounts, before
-// the native WebView can be found, and drops the promise; it sends them again once the page is
-// ready, so nothing is lost. Only the development error overlay showed it, on every note opened.
-LogBox.ignoreLogs(["Call to function 'DomWebView.injectJavaScript' has been rejected"]);
 
 export default function RootLayout() {
   const fontsReady = useAppFonts();
@@ -66,7 +70,12 @@ function RootStack() {
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       {user ? <LiveSync /> : null}
       <RecentTracker />
-      <Stack screenOptions={headerOptions(colors)}>
+      <Stack
+        screenOptions={headerOptions(colors)}
+        screenLayout={({ options, children }) =>
+          sheetNeedsInset && options.presentation === "formSheet" && options.headerShown !== false ? <SheetLayout>{children}</SheetLayout> : children
+        }
+      >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Protected guard={!user}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />

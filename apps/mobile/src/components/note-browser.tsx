@@ -210,7 +210,9 @@ export function NoteBrowser({ folder, pane }: { folder: string; pane?: BrowserPa
     />
   );
 
-  if (tree.isPending) return (<>{header}<LoadingState label="Loading notes" /></>);
+  // While loading, the list stays mounted (empty, with the loading state inside): on iOS the large
+  // title attaches to the first scroll view it finds, and a list that mounts later starts scrolled
+  // under the title.
   if (tree.isError) return (<>{header}<SyncBanner /><ErrorState message={tree.error.message} onRetry={() => void tree.refetch()} /></>);
 
   return (
@@ -251,12 +253,16 @@ export function NoteBrowser({ folder, pane }: { folder: string; pane?: BrowserPa
           </>
         }
         ListEmptyComponent={
-          <EmptyState
-            icon={folder ? FolderOpen : FilePlus}
-            title={folder ? "This folder is empty" : "No notes yet"}
-            body={folder ? "Notes you create here will show up in this list." : "Write your first note. It is saved to your vault as you type."}
-            action={{ label: "New note", onPress: () => router.push({ pathname: "/name", params: { mode: "new-note", folder } }) }}
-          />
+          tree.isPending ? (
+            <LoadingState label="Loading notes" />
+          ) : (
+            <EmptyState
+              icon={folder ? FolderOpen : FilePlus}
+              title={folder ? "This folder is empty" : "No notes yet"}
+              body={folder ? "Notes you create here will show up in this list." : "Write your first note. It is saved to your vault as you type."}
+              action={{ label: "New note", onPress: () => router.push({ pathname: "/name", params: { mode: "new-note", folder } }) }}
+            />
+          )
         }
       />
     </View>
