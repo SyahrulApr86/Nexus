@@ -21,7 +21,22 @@ const LABEL: Record<SaveState, string> = {
  * DESIGN.md's status line: a save dot and label (blue at rest, red on failure). A conflict turns
  * the line into the way to the compare sheet.
  */
-export function SaveStatus({ state, folder, noteId, peers = 0 }: { state: SaveState; folder: string; noteId: string; peers?: number }) {
+const nf = new Intl.NumberFormat("en");
+
+/** `counts`: the note's words and characters (the web status bar), left out for a canvas. */
+export function SaveStatus({
+  state,
+  folder,
+  noteId,
+  peers = 0,
+  counts,
+}: {
+  state: SaveState;
+  folder: string;
+  noteId: string;
+  peers?: number;
+  counts?: { words: number; chars: number };
+}) {
   const { colors } = useTheme();
   const bad = state === "error" || state === "conflict" || state === "signed-out";
   const dot = bad ? colors.negative : state === "offline" || state === "queued" ? colors.markInk : state === "saved" || state === "live" ? colors.accent : colors.fog;
@@ -32,6 +47,17 @@ export function SaveStatus({ state, folder, noteId, peers = 0 }: { state: SaveSt
       {folder ? (
         <Text variant="meta" tone="fog" numberOfLines={1} style={styles.folder}>
           {folder}
+        </Text>
+      ) : null}
+      {counts ? (
+        <Text
+          variant="meta"
+          tone="fog"
+          numberOfLines={1}
+          style={styles.counts}
+          accessibilityLabel={`${counts.words} ${counts.words === 1 ? "word" : "words"}, ${counts.chars} ${counts.chars === 1 ? "character" : "characters"}`}
+        >
+          {nf.format(counts.words)} {counts.words === 1 ? "word" : "words"} · {nf.format(counts.chars)} {counts.chars === 1 ? "char" : "chars"}
         </Text>
       ) : null}
       <View style={styles.status}>
@@ -66,6 +92,7 @@ const styles = StyleSheet.create({
     minHeight: 32,
   },
   folder: { flexShrink: 1 },
+  counts: { flexShrink: 0, fontVariant: ["tabular-nums"] },
   status: { flexDirection: "row", alignItems: "center", gap: space[2], marginLeft: "auto" },
   dot: { width: 6, height: 6, borderRadius: 3 },
 });

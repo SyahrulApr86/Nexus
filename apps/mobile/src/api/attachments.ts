@@ -36,6 +36,12 @@ export function attachmentsApi(api: Api) {
       if (folder) fd.append("folder", folder);
       return xhrUpload<AttachmentInfo>(uri, headers, fd);
     },
+    /**
+     * Downloads an image from a web link into the vault, server side (POST /api/attachments/import-url):
+     * the server checks the address and keeps images only, as for a pasted link on the web.
+     */
+    importUrl: (url: string, folder: string) =>
+      api.request<AttachmentInfo>("/api/attachments/import-url", { method: "POST", body: folder ? { url, folder } : { url } }),
     remove: (path: string) => api.request<{ ok: true }>(`/api/attachments?path=${encodeURIComponent(path)}`, { method: "DELETE" }),
     /** Rename or move (the new path names both); the server rewrites every link to the file. */
     rename: (path: string, newPath: string) =>

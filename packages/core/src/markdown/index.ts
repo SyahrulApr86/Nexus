@@ -3,3 +3,4 @@ export * from "./parse";
 export * from "./frontmatter-edit";
 export * from "./blocks";
 export * from "./comments";
+export * from "./stats";

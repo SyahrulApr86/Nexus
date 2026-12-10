@@ -63,3 +63,20 @@ export function linkKey(target: string): string {
   const noExt = target.replace(/\.md$/i, "");
   return noExt.toLowerCase().trim();
 }
+
+/**
+ * The note's outgoing link targets, once each (case-insensitive, first spelling kept), in the
+ * order they appear: the outgoing links panel. Links into the note itself (`[[#Heading]]`) have no
+ * target and are left out.
+ */
+export function outgoingTargets(md: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const l of extractWikiLinks(md)) {
+    const k = l.target.toLowerCase();
+    if (!l.target || seen.has(k)) continue;
+    seen.add(k);
+    out.push(l.target);
+  }
+  return out;
+}
