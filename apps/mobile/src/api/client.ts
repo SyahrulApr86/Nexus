@@ -68,8 +68,14 @@ export function createApi(config: ApiConfig) {
     if (res.status === 401) throw new ApiError("Your session ended. Sign in again.", 401);
     const data: unknown = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const error = (data as { error?: unknown }).error;
-      const message = typeof error === "string" && error !== "conflict" ? error : fallbackMessage(res.status);
+      const { error, message: detail } = data as { error?: unknown; message?: unknown };
+      // Some routes send a code in `error` and the sentence for people in `message` (the AI routes).
+      const message =
+        typeof detail === "string" && detail
+          ? detail
+          : typeof error === "string" && error !== "conflict"
+            ? error
+            : fallbackMessage(res.status);
       throw new ApiError(res.status === 409 ? "This note changed somewhere else." : message, res.status, data);
     }
     return data as T;
