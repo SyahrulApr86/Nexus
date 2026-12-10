@@ -1,6 +1,7 @@
-import { MenuView } from "@react-native-menu/menu";
+import { MenuView, type MenuComponentRef } from "@react-native-menu/menu";
 import { router } from "expo-router";
 import { Bookmark as BookmarkIcon } from "lucide-react-native";
+import { useRef } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useBookmarks, useMoveBookmark, useToggleBookmark } from "@/data/bookmarks";
 import { notify } from "@/lib/confirm";
@@ -23,6 +24,9 @@ export function BookmarksSection() {
   const toggle = useToggleBookmark();
   const reorder = useMoveBookmark();
   const items = bookmarks.data ?? [];
+  // Android: the row's Pressable takes the touch, so the menu's own long press never fired and a
+  // long press just opened the note. The row opens the menu itself (iOS keeps the native gesture).
+  const menus = useRef(new Map<string, MenuComponentRef>());
   const move = (from: number, to: number) => {
     const next = moveItem(items, from, to);
     if (next === items) return;
@@ -57,6 +61,10 @@ export function BookmarksSection() {
         return (
           <MenuView
             key={b.noteId}
+            ref={(m) => {
+              if (m) menus.current.set(b.noteId, m);
+              else menus.current.delete(b.noteId);
+            }}
             title={b.name}
             themeVariant={scheme}
             shouldOpenOnLongPress
@@ -72,6 +80,7 @@ export function BookmarksSection() {
           >
             <Pressable
               onPress={() => router.push({ pathname: "/note/[id]", params: { id: b.noteId } })}
+              onLongPress={Platform.OS === "android" ? () => menus.current.get(b.noteId)?.show() : undefined}
               accessibilityRole="button"
               accessibilityLabel={folder ? `${b.name}, in ${folder}` : b.name}
               accessibilityActions={[...moves.map((m) => ({ name: m.id, label: m.title })), { name: "remove", label: "Remove bookmark" }]}
