@@ -71,7 +71,8 @@ export function embedInsert(
 export function appendEmbeds(note: string, paths: readonly string[], format: LinkFormat = "wiki"): string {
   if (!paths.length) return note;
   const lines = paths.map((p) => embedLink(p, format)).join("\n");
-  const body = note.replace(/\s+$/, "");
+  // Only trailing blank lines go: "- " (an empty list item) keeps its space.
+  const body = note.replace(/(\s*\n)+$/, "");
   if (!body) return `${lines}\n`;
   return `${body}\n\n${lines}\n`;
 }

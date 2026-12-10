@@ -8,6 +8,7 @@ describe("appendEmbeds", () => {
   it("keeps exactly one blank line whatever the note ends with", () => {
     expect(appendEmbeds("Hello\n", ["a.png"])).toBe("Hello\n\n![[a.png]]\n");
     expect(appendEmbeds("![[a.png]]\n\n\n", ["b.png"])).toBe("![[a.png]]\n\n![[b.png]]\n");
+    expect(appendEmbeds("- ", ["b.png"])).toBe("- \n\n![[b.png]]\n");
   });
   it("makes an empty note the embeds", () => {
     expect(appendEmbeds("", ["a.png"], "markdown")).toBe("![a](a.png)\n");
