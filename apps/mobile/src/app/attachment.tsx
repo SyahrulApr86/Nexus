@@ -27,13 +27,21 @@ const KIND_LABEL: Record<AttachmentKind, string> = { image: "Image", pdf: "PDF",
 /** Android's WebView has no PDF viewer; iOS shows PDFs, and both play audio and video. */
 const shownInline = (kind: AttachmentKind) => kind === "audio" || kind === "video" || (kind === "pdf" && Platform.OS === "ios");
 
-/** The cache file for an attachment: one per vault path, so opening it again reuses the download. */
+/**
+ * The cache file for an attachment: one per vault path, so opening it again reuses the download.
+ * The folder becomes a cache directory and the file keeps its own name, because that name is what
+ * other apps see through "Open in…" (it used to be "Attachments_clip.mp4").
+ */
 function cacheFile(path: string): FsFile {
-  const dir = new Directory(Paths.cache, "attachments");
+  const safe = (s: string) => s.replace(/[^\p{L}\p{N}. _-]+/gu, "_").slice(-120);
+  const cut = path.lastIndexOf("/");
+  const folder = cut === -1 ? "" : path.slice(0, cut);
+  // A hash, not the folder's name: "A/B" and "A_B" must not share a directory.
+  let h = 5381;
+  for (const ch of folder) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+  const dir = new Directory(Paths.cache, "attachments", h.toString(36));
   if (!dir.exists) dir.create({ intermediates: true });
-  const ext = /\.[A-Za-z0-9]{1,8}$/.exec(path)?.[0] ?? "";
-  const safe = path.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(-120);
-  return new FsFile(dir, safe.endsWith(ext) ? safe : safe + ext);
+  return new FsFile(dir, safe(path.slice(cut + 1)) || "file");
 }
 
 /**
