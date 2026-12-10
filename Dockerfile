@@ -29,8 +29,14 @@ RUN pnpm build
 RUN node collab/build.mjs
 
 # --- One-shot migration runner (docker compose service "migrate") ---
-FROM deps AS migrate
+# Only the migration script, the SQL files and the two packages it imports (neither has runtime
+# dependencies). Built from deps it carried the whole workspace store, mobile packages included (3.5 GB).
+FROM node:24-alpine AS migrate
 WORKDIR /app/apps/web
+COPY --from=deps /app/apps/web/node_modules/drizzle-orm ./node_modules/drizzle-orm
+COPY --from=deps /app/apps/web/node_modules/postgres ./node_modules/postgres
+COPY --from=deps /app/apps/web/drizzle ./drizzle
+COPY --from=deps /app/apps/web/scripts/migrate.mjs ./scripts/migrate.mjs
 CMD ["node", "scripts/migrate.mjs"]
 
 # --- Minimal runtime image ---
