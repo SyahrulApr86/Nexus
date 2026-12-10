@@ -78,6 +78,7 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
   }, [flash]);
   const { state, session } = useNoteSession(n, setDoc, onMerged);
   const host = useEditorHost({ noteId: n.id, session, editor, ready });
+  const { openAttachment } = host;
   const editorPrefs = useEditorPrefs();
   const [reader, setReader] = useState(false);
   const mode = useMemo<EditorMode>(
@@ -109,10 +110,12 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     async (target: string) => {
       // A link into this note (`[[#Heading]]`): nothing to open.
       if (!target) return;
+      // `[[report.pdf]]`: the attachment, not a new note named after it.
+      if (openAttachment(target)) return;
       await session.saveNow();
       await followLink(target);
     },
-    [followLink, session],
+    [followLink, session, openAttachment],
   );
 
   // The outline sheet scrolls this editor to a heading (out of the reading view first, as on the web).

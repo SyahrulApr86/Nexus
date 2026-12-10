@@ -82,6 +82,7 @@ function RootStack() {
           <Stack.Screen name="share/[id]" options={{ ...sheet, title: "Share" }} />
           <Stack.Screen name="templates" options={{ ...sheet, title: "Templates" }} />
           <Stack.Screen name="attachments" options={{ ...sheet, sheetAllowedDetents: [0.75, 1], title: "Attachments" }} />
+          <Stack.Screen name="attachment" options={{ title: "" }} />
           <Stack.Screen name="dev-checks" options={{ title: "Core self-check" }} />
           {/* app-screens track */}
           <Stack.Screen name="calendar" options={{ ...sheet, title: "Calendar" }} />
