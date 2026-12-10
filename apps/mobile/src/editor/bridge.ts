@@ -21,7 +21,14 @@ export type EditorCommand =
   | { type: "indent" }
   | { type: "outdent" }
   | { type: "focus" }
-  | { type: "blur" };
+  | { type: "blur" }
+  /** Brings a 0-based line to the top of the view with the cursor at its start (the outline). */
+  | { type: "scrollToLine"; line: number }
+  /**
+   * A link to the heading or block at the cursor (`[[name#Heading]]`, `[[name#^id]]`, a block id
+   * added when the block has none), handed back through onCopyLink: the web's "Copy block link".
+   */
+  | { type: "copyBlockLink"; name: string };
 
 /** Colours and type the editor draws with: the native palette (theme/tokens.ts), mapped to the web app's CSS variables. */
 export type EditorTheme = {
