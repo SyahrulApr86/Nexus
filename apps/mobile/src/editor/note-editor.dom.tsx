@@ -665,8 +665,10 @@ export default function NoteEditor(props: Props) {
   const vars = cssVariables(theme);
   for (let i = 1; i <= 6; i++) vars[`--collab-${i}-soft`] = `color-mix(in srgb, var(--collab-${i}) ${theme.scheme === "dark" ? 22 : 18}%, transparent)`;
   const fontSize = Math.round(17 * theme.fontScale);
+  // width: expo's #root is a flex row, so without it this box was only as wide as its widest line and
+  // short notes left a band down the right side.
   return (
-    <div data-theme={theme.scheme} style={{ ...vars, minHeight: "100%", background: "var(--sheet)", color: "var(--fg)" } as CSSProperties}>
+    <div data-theme={theme.scheme} style={{ ...vars, width: "100%", minHeight: "100%", background: "var(--sheet)", color: "var(--fg)" } as CSSProperties}>
       <style>{`
         :root { color-scheme: ${theme.scheme}; }
         html, body, #root { margin: 0; background: var(--sheet); -webkit-text-size-adjust: 100%; }
