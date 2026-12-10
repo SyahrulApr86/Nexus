@@ -34,3 +34,8 @@ overrides:
   # The Expo CLI's cross-spawn (apps/mobile); it also reaches the web graph through drizzle-orm's
   # optional expo-sqlite peer, which pnpm resolves from the workspace.
   cross-spawn: '>=7.1.1 <8'
+
+# Dev builds on Xcode 27.0: the dev launcher calls an iOS 27.1 SDK API behind a compiler check that
+# Xcode 27.0 already passes. Drop when expo-dev-launcher fixes it upstream.
+patchedDependencies:
+  expo-dev-launcher@58.1.0: patches/expo-dev-launcher@58.1.0.patch
