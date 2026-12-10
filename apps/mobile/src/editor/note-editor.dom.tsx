@@ -9,6 +9,7 @@ import { Compartment, EditorSelection, EditorState, Prec, type Extension } from 
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { blockTargetAt, diffText, newBlockId } from "@nexus/core/markdown";
 import { imageEmbeds, refreshImages } from "@nexus/editor/attachments/image-embeds";
+import { hotkeyAction, type HotkeyAction } from "./hotkeys";
 import { bindCollab, collabExtensions, collabSlots } from "@nexus/editor/collab/binding";
 import { collabSnapshot, configureCollab, setCollabHost, subscribeCollab } from "@nexus/editor/collab/session";
 import { typewriter } from "@nexus/editor/focus/typewriter";
@@ -78,6 +79,8 @@ type Props = {
   /** A heading or block link to put on the clipboard; `kind` "none" when the cursor is on neither. */
   onCopyLink: (link: string, kind: "heading" | "block" | "none") => Promise<void>;
   onFocusChange: (focused: boolean) => Promise<void>;
+  /** An app shortcut from a hardware keyboard (see ./hotkeys): the native side navigates. */
+  onHotkey: (action: HotkeyAction) => Promise<void>;
   /** The editor exists and its handle works; text that changed before this is sent again. */
   onReady: () => Promise<void>;
   /** An attachment as a data: URL, or null. */
@@ -339,6 +342,19 @@ export default function NoteEditor(props: Props) {
       return null;
     }) as typeof window.open;
 
+    // App shortcuts from a hardware keyboard, in the capture phase so they win over the editor's keys
+    // (Mod+E, Mod+S…), as on the web.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const action = hotkeyAction(e);
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (action === "save") flush();
+      void live.current.onHotkey(action);
+    };
+    window.addEventListener("keydown", onKey, true);
+
     sendSocket = (c) => void live.current.socket(c);
     configureQueryClient({
       post: (body) => live.current.postQuery(body),
@@ -453,6 +469,7 @@ export default function NoteEditor(props: Props) {
       v.destroy();
       style.remove();
       window.open = open;
+      window.removeEventListener("keydown", onKey, true);
       view.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

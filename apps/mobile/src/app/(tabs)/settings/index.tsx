@@ -62,8 +62,8 @@ export default function SettingsScreen() {
           label="Files and links"
           value={prefs.attachments.linkFormat === "wiki" ? "Wikilinks" : "Markdown"}
           onPress={() => router.push("/settings/files")}
-          last
         />
+        <SettingsRow label="Keyboard shortcuts" value="Hardware keyboard" onPress={() => router.push("/settings/hotkeys")} last />
       </Section>
 
       <Section title="Assistant and integrations">

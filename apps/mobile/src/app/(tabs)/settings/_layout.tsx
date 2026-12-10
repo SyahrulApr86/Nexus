@@ -11,6 +11,7 @@ export default function SettingsStack() {
       <Stack.Screen name="editor" options={{ title: "Editor and properties" }} />
       <Stack.Screen name="daily" options={{ title: "Daily notes" }} />
       <Stack.Screen name="files" options={{ title: "Files and links" }} />
+      <Stack.Screen name="hotkeys" options={{ title: "Keyboard shortcuts" }} />
       <Stack.Screen name="ai" options={{ title: "AI assistant" }} />
       <Stack.Screen name="tokens" options={{ title: "MCP tokens" }} />
       <Stack.Screen name="token-new" options={{ title: "New token" }} />

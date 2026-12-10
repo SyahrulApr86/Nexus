@@ -2,7 +2,8 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { FileText, History, KeyRound, MessageCircle, Send, Square, SquarePen, X } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { FlatList, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MAX_MESSAGE, type ChatMessage, type Proposal } from "@/api/ai";
@@ -146,8 +147,10 @@ function Chat({ noteId }: { noteId: string | null }) {
   );
   const open = useCallback((p: Proposal) => p.noteId && router.push({ pathname: "/note/[id]", params: { id: p.noteId } }), []);
 
+  // The view starts below the stack header, which the keyboard offset must count (both platforms).
+  const headerHeight = useHeaderHeight();
   return (
-    <KeyboardAvoidingView behavior="padding" style={[styles.root, { backgroundColor: colors.sheet }]} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
+    <KeyboardAvoidingView behavior="padding" style={[styles.root, { backgroundColor: colors.sheet }]} keyboardVerticalOffset={headerHeight}>
       <FlatList
         ref={list}
         data={items}
