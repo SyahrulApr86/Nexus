@@ -8,6 +8,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { AuthProvider, useAuth } from "@/auth/auth";
 import { DataProvider } from "@/data/provider";
 import { useLiveSync } from "@/live/use-live-sync";
+import { NoticeToast } from "@/components/notice-toast";
 import { RecentTracker } from "@/components/recent-tracker";
 import { useAppFonts } from "@/theme/fonts";
 import { headerOptions, navigationTheme } from "@/theme/navigation";
@@ -91,6 +92,7 @@ function RootStack() {
           <Stack.Screen name="graph-settings" options={{ ...sheet, sheetAllowedDetents: [0.6, 1], title: "Graph settings" }} />
         </Stack.Protected>
       </Stack>
+      <NoticeToast />
     </NavigationThemeProvider>
   );
 }

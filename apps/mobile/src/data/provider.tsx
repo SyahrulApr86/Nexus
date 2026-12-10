@@ -4,6 +4,7 @@ import { createContext, use, useEffect, useMemo, useState, type ReactNode } from
 import { AppState, Platform } from "react-native";
 import { ApiError, createApi, type Api } from "@/api/client";
 import { useAuth, type AuthClient } from "@/auth/auth";
+import { notices } from "@/lib/notices";
 import { keys } from "./keys";
 import { OfflineSession, databaseName } from "./local/offline";
 import { localFirstRepository } from "./local/repository";
@@ -69,7 +70,7 @@ function makeOffline(serverUrl: string, userId: string | null, client: AuthClien
       if (c.tree || c.notes?.length) void qc.invalidateQueries({ queryKey: [...keys.vault(v), "search"] });
     },
     onConflict: () => undefined,
-    onNotice: (message) => console.warn(message),
+    onNotice: (message) => notices.push(message),
   });
 }
 
