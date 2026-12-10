@@ -1,5 +1,6 @@
 import { MenuView, type MenuAction } from "@react-native-menu/menu";
-import { ChevronRight, FileText, Folder } from "lucide-react-native";
+import { formatSize } from "@nexus/core/attachments";
+import { ChevronRight, File, FileAudio, FileImage, FileText, FileVideo, Folder } from "lucide-react-native";
 import { memo, useRef } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -10,7 +11,7 @@ import { useTheme } from "@/theme/theme";
 import { Icon } from "./icon";
 import { Text } from "./text";
 
-export type EntryAction = "open" | "rename" | "move" | "delete" | "copy-path" | "new-note" | "new-folder" | "search";
+export type EntryAction = "open" | "rename" | "move" | "delete" | "copy-path" | "copy-embed" | "new-note" | "new-folder" | "search";
 
 type Props = {
   entry: FolderEntry;
@@ -20,6 +21,9 @@ type Props = {
   selected?: boolean;
 };
 
+const fileIcon = (mime: string) =>
+  mime.startsWith("image/") ? FileImage : mime.startsWith("audio/") ? FileAudio : mime.startsWith("video/") ? FileVideo : mime === "application/pdf" ? FileText : File;
+
 const ios = (name: string) => Platform.select({ ios: name, default: undefined });
 
 /** The web file explorer's context menus, per kind. */
@@ -28,6 +32,13 @@ const NOTE_MENU: MenuAction[] = [
   { id: "rename", title: "Rename", image: ios("pencil") },
   { id: "move", title: "Move to…", image: ios("folder") },
   { id: "copy-path", title: "Copy path", image: ios("doc.on.clipboard") },
+  { id: "delete", title: "Delete", attributes: { destructive: true }, image: ios("trash") },
+];
+const ATTACHMENT_MENU: MenuAction[] = [
+  { id: "open", title: "Open", image: ios("arrow.up.forward.square") },
+  { id: "rename", title: "Rename", image: ios("pencil") },
+  { id: "move", title: "Move to…", image: ios("folder") },
+  { id: "copy-embed", title: "Copy embed link", image: ios("doc.on.clipboard") },
   { id: "delete", title: "Delete", attributes: { destructive: true }, image: ios("trash") },
 ];
 const FOLDER_MENU: MenuAction[] = [
@@ -49,10 +60,15 @@ export const EntryRow = memo(function EntryRow({ entry, onAction, selected }: Pr
   const { colors, scheme } = useTheme();
   const swipe = useRef<SwipeableMethods>(null);
   const isFolder = entry.kind === "folder";
-  const name = isFolder ? entry.name : entry.note.name;
-  const meta = isFolder
-    ? `${entry.noteCount} ${entry.noteCount === 1 ? "note" : "notes"}`
-    : relativeDate(entry.note.updatedAt);
+  const name = entry.kind === "note" ? entry.note.name : entry.name;
+  const meta =
+    entry.kind === "folder"
+      ? `${entry.noteCount} ${entry.noteCount === 1 ? "note" : "notes"}`
+      : entry.kind === "attachment"
+        ? formatSize(entry.size)
+        : relativeDate(entry.note.updatedAt);
+  const menu = isFolder ? FOLDER_MENU : entry.kind === "attachment" ? ATTACHMENT_MENU : NOTE_MENU;
+  const icon = isFolder ? Folder : entry.kind === "attachment" ? fileIcon(entry.mime) : FileText;
 
   const act = (a: EntryAction) => {
     swipe.current?.close();
@@ -70,7 +86,7 @@ export const EntryRow = memo(function EntryRow({ entry, onAction, selected }: Pr
   return (
     <ReanimatedSwipeable ref={swipe} renderRightActions={renderRight} overshootRight={false} friction={1.6} rightThreshold={48}>
       <MenuView
-        actions={isFolder ? FOLDER_MENU : NOTE_MENU}
+        actions={menu}
         shouldOpenOnLongPress
         title={name}
         themeVariant={scheme}
@@ -79,14 +95,14 @@ export const EntryRow = memo(function EntryRow({ entry, onAction, selected }: Pr
         <Pressable
           onPress={() => onAction(entry, "open")}
           accessibilityRole="button"
-          accessibilityLabel={isFolder ? `Folder ${name}, ${meta}` : `${name}, edited ${meta}`}
-          accessibilityHint={isFolder ? "Opens the folder" : "Opens the note"}
-          accessibilityActions={(isFolder ? FOLDER_MENU : NOTE_MENU).filter((m) => m.id !== "open").map((m) => ({ name: m.id!, label: m.title }))}
+          accessibilityLabel={isFolder ? `Folder ${name}, ${meta}` : entry.kind === "attachment" ? `${name}, ${meta}` : `${name}, edited ${meta}`}
+          accessibilityHint={isFolder ? "Opens the folder" : entry.kind === "attachment" ? "Opens the file" : "Opens the note"}
+          accessibilityActions={menu.filter((m) => m.id !== "open").map((m) => ({ name: m.id!, label: m.title }))}
           accessibilityState={selected ? { selected: true } : undefined}
           onAccessibilityAction={(e) => act(e.nativeEvent.actionName as EntryAction)}
           style={({ pressed }) => [styles.row, { backgroundColor: pressed || selected ? colors.active : colors.frame }]}
         >
-          <Icon icon={isFolder ? Folder : FileText} tone={isFolder ? "slate" : "fog"} />
+          <Icon icon={icon} tone={isFolder ? "slate" : "fog"} />
           <View style={[styles.body, { borderBottomColor: colors.rule }]}>
             <View style={styles.text}>
               <Text variant="bodyMedium" numberOfLines={1}>

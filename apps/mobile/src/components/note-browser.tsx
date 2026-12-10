@@ -7,6 +7,9 @@ import { ArrowUpDown, ChevronLeft, Command, FilePlus, FolderOpen, MessageCircle,
 import { useCallback, useMemo, useState } from "react";
 import { AccessibilityInfo, Platform, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { useTree, useTreeActions } from "@/data/hooks";
+import { embedLink } from "@nexus/core/attachments";
+import { useAttachmentActions, useAttachmentList } from "@/data/attachments";
+import { usePreferences } from "@/data/preferences";
 import { confirm, notify } from "@/lib/confirm";
 import { SORT_ORDERS, setSortOrder, useSortOrder } from "@/lib/explorer-sort";
 import { haptic } from "@/lib/haptics";
@@ -22,7 +25,7 @@ import { Text } from "./text";
 import { SyncBanner } from "./sync-banner";
 import { VaultButton } from "./vault-button";
 
-const keyOf = (e: FolderEntry) => (e.kind === "folder" ? `d:${e.path}` : `n:${e.note.id}`);
+const keyOf = (e: FolderEntry) => (e.kind === "folder" ? `d:${e.path}` : e.kind === "attachment" ? `a:${e.path}` : `n:${e.note.id}`);
 const typeOf = (e: FolderEntry) => e.kind;
 
 /**
@@ -46,11 +49,31 @@ export function NoteBrowser({ folder, pane }: { folder: string; pane?: BrowserPa
   const [refreshing, setRefreshing] = useState(false);
 
   const sort = useSortOrder();
-  const entries = useMemo(() => (tree.data ? folderEntries(tree.data, folder, sort) : []), [tree.data, folder, sort]);
+  const attSettings = usePreferences().attachments;
+  const showAttachments = attSettings.show;
+  const attachmentList = useAttachmentList(showAttachments);
+  const attachmentActions = useAttachmentActions();
+  const listed = showAttachments ? attachmentList.data : undefined;
+  const entries = useMemo(() => (tree.data ? folderEntries(tree.data, folder, sort, listed) : []), [tree.data, folder, sort, listed]);
   const title = folder ? baseName(folder) : "Notes";
 
   const onAction = useCallback(
     async (entry: FolderEntry, action: EntryAction) => {
+      if (entry.kind === "attachment") {
+        if (action === "open") router.push({ pathname: "/attachment", params: { path: entry.path, mime: entry.mime, size: String(entry.size) } });
+        else if (action === "rename") router.push({ pathname: "/name", params: { mode: "rename-attachment", path: entry.path } });
+        else if (action === "move") router.push({ pathname: "/move", params: { kind: "attachment", path: entry.path } });
+        else if (action === "copy-embed") {
+          await Clipboard.setStringAsync(embedLink(entry.path, attSettings.linkFormat));
+          haptic.tap();
+          AccessibilityInfo.announceForAccessibility("Embed link copied");
+        } else if (action === "delete") {
+          haptic.warning();
+          const ok = await confirm({ title: `Delete ${entry.name}?`, body: "Notes that embed it will show it as missing. This can’t be undone.", confirm: "Delete", danger: true });
+          if (ok) attachmentActions.remove.mutate(entry.path, { onError: (e) => notify("Couldn’t delete the file", e.message) });
+        }
+        return;
+      }
       if (action === "open") {
         if (entry.kind === "folder") {
           if (pane) pane.onOpenFolder(entry.path);
@@ -106,7 +129,7 @@ export function NoteBrowser({ folder, pane }: { folder: string; pane?: BrowserPa
         if (ok) actions.remove.mutate(entry.note.id, { onError: (e) => notify("Couldn’t delete the note", e.message) });
       }
     },
-    [actions.remove, actions.rmdir, pane],
+    [actions.remove, actions.rmdir, pane, attSettings.linkFormat, attachmentActions.remove],
   );
 
   const refresh = async () => {

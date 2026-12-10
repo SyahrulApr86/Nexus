@@ -3,7 +3,11 @@ import type { SortOrder } from "./explorer-sort";
 
 export type FolderEntry =
   | { kind: "folder"; path: string; name: string; noteCount: number }
-  | { kind: "note"; note: NoteListItem };
+  | { kind: "note"; note: NoteListItem }
+  | { kind: "attachment"; path: string; name: string; mime: string; size: number; updatedAt: string };
+
+/** An attachment as the file list needs it (GET /api/attachments). */
+export type ListedAttachment = { path: string; mime: string; size: number; createdAt?: string };
 
 export const parentOf = (path: string) => {
   const i = path.lastIndexOf("/");
@@ -20,7 +24,7 @@ const byName = new Intl.Collator(undefined, { sensitivity: "base", numeric: true
  * order: folders follow the name direction, notes the chosen order. A folder that exists only
  * because a note path runs through it is listed too.
  */
-export function folderEntries(tree: NoteTree, folder: string, sort: SortOrder = "name-asc"): FolderEntry[] {
+export function folderEntries(tree: NoteTree, folder: string, sort: SortOrder = "name-asc", attachments: readonly ListedAttachment[] = []): FolderEntry[] {
   const prefix = folder ? `${folder}/` : "";
   const counts = new Map<string, number>();
   const notes: NoteListItem[] = [];
@@ -42,12 +46,25 @@ export function folderEntries(tree: NoteTree, folder: string, sort: SortOrder = 
     }
   }
   const dir = sort === "name-desc" ? -1 : 1;
+  // Attachments (the "Show attachments" setting) nest and sort with the notes, as on the web.
+  type File = { name: string; updatedAt: string; entry: FolderEntry };
+  const files: File[] = notes.map((note) => ({ name: note.name, updatedAt: note.updatedAt, entry: { kind: "note", note } }));
+  for (const at of attachments) {
+    if (!at.path.startsWith(prefix)) continue;
+    const rest = at.path.slice(prefix.length);
+    const slash = rest.indexOf("/");
+    if (slash !== -1) touch(rest.slice(0, slash));
+    else {
+      const updatedAt = at.createdAt ?? "";
+      files.push({ name: rest, updatedAt, entry: { kind: "attachment", path: at.path, name: rest, mime: at.mime, size: at.size, updatedAt } });
+    }
+  }
   const folders: FolderEntry[] = [...counts.entries()]
     .sort(([a], [b]) => dir * byName.compare(a, b))
     .map(([name, noteCount]) => ({ kind: "folder", path: prefix + name, name, noteCount }));
-  const time = (n: NoteListItem) => Date.parse(n.updatedAt) || 0;
-  if (sort === "modified-desc") notes.sort((a, b) => time(b) - time(a) || byName.compare(a.name, b.name));
-  else if (sort === "modified-asc") notes.sort((a, b) => time(a) - time(b) || byName.compare(a.name, b.name));
-  else notes.sort((a, b) => dir * byName.compare(a.name, b.name));
-  return [...folders, ...notes.map((note) => ({ kind: "note" as const, note }))];
+  const time = (f: File) => Date.parse(f.updatedAt) || 0;
+  if (sort === "modified-desc") files.sort((a, b) => time(b) - time(a) || byName.compare(a.name, b.name));
+  else if (sort === "modified-asc") files.sort((a, b) => time(a) - time(b) || byName.compare(a.name, b.name));
+  else files.sort((a, b) => dir * byName.compare(a.name, b.name));
+  return [...folders, ...files.map((f) => f.entry)];
 }
