@@ -6,8 +6,8 @@ import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { useLocalSearchParams } from "expo-router";
-import { Camera, File, FileAudio, FileText, FileVideo, FolderUp, ImageIcon, Paperclip } from "lucide-react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { Camera, File, FileAudio, FileText, FileVideo, FolderUp, ImageIcon, Link2, Paperclip } from "lucide-react-native";
 import { memo, useEffect, useMemo, useState } from "react";
 import { FlatList, Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { ApiError } from "@/api/client";
@@ -56,6 +56,7 @@ export default function AttachmentsSheet() {
   const [uploading, setUploading] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<AttachmentInfo | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
 
   const shown = useMemo(() => {
     const items = [...(list.data ?? [])].sort((x, y) => (y.createdAt ?? "").localeCompare(x.createdAt ?? ""));
@@ -92,6 +93,11 @@ export default function AttachmentsSheet() {
       }
     }
     setUploading(null);
+    await finish(done);
+  };
+
+  /** After uploads or a link import: refresh the list and embed the new files in the note. */
+  const finish = async (done: string[]) => {
     if (!done.length) return;
     void qc.invalidateQueries({ queryKey: key });
     try {
@@ -137,6 +143,22 @@ export default function AttachmentsSheet() {
     );
   };
 
+  const fromLink = async (url: string) => {
+    const folder = uploadFolder(settings, notePath ?? null);
+    setUploading(url);
+    try {
+      const info = await a.importUrl(url, folder);
+      setLinkOpen(false);
+      setUploading(null);
+      await finish([info.path]);
+      return null;
+    } catch (e) {
+      setUploading(null);
+      haptic.warning();
+      return messageOf(e);
+    }
+  };
+
   const remove = async (item: AttachmentInfo) => {
     const name = baseName(item.path);
     haptic.warning();
@@ -152,7 +174,9 @@ export default function AttachmentsSheet() {
   };
 
   const onAction = async (item: AttachmentInfo, action: string) => {
-    if (action === "insert") {
+    if (action === "open") {
+      router.push({ pathname: "/attachment", params: { path: item.path, mime: item.mime, size: String(item.size) } });
+    } else if (action === "insert") {
       try {
         await insert([item.path]);
         haptic.success();
@@ -174,6 +198,7 @@ export default function AttachmentsSheet() {
         <Source icon={ImageIcon} label="Photos" onPress={() => void fromLibrary()} disabled={!!uploading} />
         {Platform.OS !== "web" ? <Source icon={Camera} label="Camera" onPress={() => void fromCamera()} disabled={!!uploading} /> : null}
         <Source icon={FolderUp} label="Files" onPress={() => void fromFiles()} disabled={!!uploading} />
+        <Source icon={Link2} label="Link" onPress={() => setLinkOpen((o) => !o)} disabled={!!uploading} />
       </View>
       <Text variant="meta" tone="fog">
         {`New files go to ${uploadFolder(settings, notePath ?? null) || "the vault root"}${noteId ? ` and are added to the end of “${noteName ?? "the note"}”` : ""}.`}
@@ -183,6 +208,7 @@ export default function AttachmentsSheet() {
           {uploading ? `Uploading ${uploading}…` : status}
         </Text>
       ) : null}
+      {linkOpen ? <LinkPanel onCancel={() => setLinkOpen(false)} onImport={fromLink} /> : null}
       {editing ? (
         <RenamePanel
           item={editing}
@@ -290,6 +316,7 @@ const AttachmentRow = memo(function AttachmentRow({ item, canInsert, onAction, s
   const folder = folderOf(item.path);
   const image = item.mime.startsWith("image/") && item.mime !== "image/svg+xml";
   const actions = [
+    { id: "open", title: "Open", image: Platform.select({ ios: "arrow.up.forward.square", default: undefined }) },
     ...(canInsert ? [{ id: "insert", title: "Add to note", image: Platform.select({ ios: "text.badge.plus", default: undefined }) }] : []),
     { id: "copy", title: "Copy embed link", image: Platform.select({ ios: "doc.on.doc", default: undefined }) },
     { id: "rename", title: "Rename or move", image: Platform.select({ ios: "pencil", default: undefined }) },
@@ -338,6 +365,51 @@ function Thumb({ path, source }: { path: string; source: RowProps["source"] }) {
   return (
     <View style={[styles.thumb, { backgroundColor: colors.active }]}>
       {src ? <Image source={src} style={styles.thumbImage} contentFit="cover" recyclingKey={path} transition={120} accessibilityIgnoresInvertColors /> : null}
+    </View>
+  );
+}
+
+/** An image's web address to download into the vault (the server fetches it; images only, as on the web). */
+function LinkPanel({ onCancel, onImport }: { onCancel: () => void; onImport: (url: string) => Promise<string | null> }) {
+  const { colors } = useTheme();
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    const url = value.trim();
+    if (!/^https?:\/\/\S+$/i.test(url)) return setError("Enter a web address that starts with http:// or https://.");
+    setBusy(true);
+    const problem = await onImport(url);
+    setBusy(false);
+    if (problem) setError(problem);
+  };
+  return (
+    <View style={[styles.panel, { backgroundColor: colors.sheet, borderColor: colors.mist }]}>
+      <Field
+        label="Image address"
+        value={value}
+        onChangeText={(v) => {
+          setValue(v);
+          setError(null);
+        }}
+        placeholder="https://example.com/photo.png"
+        autoFocus
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        returnKeyType="go"
+        onSubmitEditing={() => void submit()}
+        error={error}
+      />
+      <Text variant="meta" tone="fog">
+        Nexus downloads the image and keeps a copy in your vault, so the note doesn’t depend on the website.
+      </Text>
+      <View style={styles.panelActions}>
+        <View style={styles.flex}>
+          <Button label="Download" variant="primary" busy={busy} onPress={() => void submit()} />
+        </View>
+        <Button label="Cancel" variant="text" onPress={onCancel} />
+      </View>
     </View>
   );
 }

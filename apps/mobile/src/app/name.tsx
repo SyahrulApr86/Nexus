@@ -6,6 +6,7 @@ import { Button } from "@/components/button";
 import { Field } from "@/components/field";
 import { Text } from "@/components/text";
 import { renderTemplate } from "@nexus/core/templates";
+import { useAttachmentActions } from "@/data/attachments";
 import { useTreeActions } from "@/data/hooks";
 import { usePreferences } from "@/data/preferences";
 import { useData } from "@/data/provider";
@@ -14,7 +15,7 @@ import { nameProblem, renamedPath } from "@/lib/names";
 import { baseName, joinPath } from "@/lib/tree";
 import { space } from "@/theme/tokens";
 
-type Mode = "new-note" | "new-folder" | "rename-note" | "rename-folder";
+type Mode = "new-note" | "new-folder" | "rename-note" | "rename-folder" | "rename-attachment";
 /** `template`: a new note starts from this template note (New from template). */
 type Params = { mode: Mode; folder?: string; id?: string; path?: string; template?: string };
 
@@ -23,6 +24,7 @@ const TITLES: Record<Mode, { title: string; action: string }> = {
   "new-folder": { title: "New folder", action: "Create folder" },
   "rename-note": { title: "Rename note", action: "Rename" },
   "rename-folder": { title: "Rename folder", action: "Rename" },
+  "rename-attachment": { title: "Rename file", action: "Rename" },
 };
 
 /** One sheet for naming things: new note, new folder, rename. Renaming rewrites links to the note on the server. */
@@ -32,11 +34,12 @@ export default function NameSheet() {
   const { repo } = useData();
   const templatePrefs = usePreferences().templates;
   const [loadingTemplate, setLoadingTemplate] = useState(false);
-  const renaming = mode === "rename-note" || mode === "rename-folder";
+  const renaming = mode === "rename-note" || mode === "rename-folder" || mode === "rename-attachment";
+  const attachments = useAttachmentActions();
   const [name, setName] = useState(renaming ? baseName(path) : "");
   const [error, setError] = useState<string | null>(null);
   const t = TITLES[mode] ?? TITLES["new-note"];
-  const busy = loadingTemplate || Object.values(actions).some((m) => m.isPending);
+  const busy = loadingTemplate || Object.values(actions).some((m) => m.isPending) || attachments.rename.isPending;
 
   /** The template's text with {{title}}, {{date}} and {{time}} filled in for this note. */
   const startingText = async (title: string) => {
@@ -85,6 +88,8 @@ export default function NameSheet() {
     if (to === path) return router.back();
     if (mode === "rename-note" && id)
       return actions.rename.mutate({ id, path: to }, { onSuccess: () => router.back(), onError: fail });
+    if (mode === "rename-attachment")
+      return attachments.rename.mutate({ path, to }, { onSuccess: () => (haptic.success(), router.back()), onError: fail });
     if (mode === "rename-folder") actions.mvdir.mutate({ from: path, to }, { onSuccess: () => router.back(), onError: fail });
   };
 
@@ -97,7 +102,7 @@ export default function NameSheet() {
         </Text>
       ) : null}
       <Field
-        label={mode.endsWith("folder") ? "Folder name" : "Note name"}
+        label={mode.endsWith("folder") ? "Folder name" : mode === "rename-attachment" ? "File name" : "Note name"}
         value={name}
         onChangeText={(v) => {
           setName(v);
@@ -109,9 +114,9 @@ export default function NameSheet() {
         onSubmitEditing={() => void submit()}
         error={error}
       />
-      {mode === "rename-note" ? (
+      {mode === "rename-note" || mode === "rename-attachment" ? (
         <Text variant="meta" tone="fog">
-          Links to this note are updated to the new name.
+          {mode === "rename-note" ? "Links to this note are updated to the new name." : "Links to this file in your notes are updated to the new name."}
         </Text>
       ) : null}
       <View style={styles.actions}>

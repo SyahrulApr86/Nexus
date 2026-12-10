@@ -7,7 +7,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
-import { diffText } from "@nexus/core/markdown";
+import { blockTargetAt, diffText, newBlockId } from "@nexus/core/markdown";
 import { imageEmbeds, refreshImages } from "@nexus/editor/attachments/image-embeds";
 import { bindCollab, collabExtensions, collabSlots } from "@nexus/editor/collab/binding";
 import { collabSnapshot, configureCollab, setCollabHost, subscribeCollab } from "@nexus/editor/collab/session";
@@ -73,6 +73,10 @@ type Props = {
   onOpenLink: (target: string, fragment: string | null) => Promise<void>;
   onOpenUrl: (href: string) => Promise<void>;
   onOpenTag: (tag: string) => Promise<void>;
+  /** An attachment the editor cannot show inline (PDF, audio, video, other files): the native viewer. */
+  onOpenAttachment: (path: string) => Promise<void>;
+  /** A heading or block link to put on the clipboard; `kind` "none" when the cursor is on neither. */
+  onCopyLink: (link: string, kind: "heading" | "block" | "none") => Promise<void>;
   onFocusChange: (focused: boolean) => Promise<void>;
   /** The editor exists and its handle works; text that changed before this is sent again. */
   onReady: () => Promise<void>;
@@ -212,6 +216,32 @@ function linkAt(state: EditorState, pos: number): { target: string; fragment: st
 }
 
 /** Note names as the server resolves links: by name or by path, case-insensitively. */
+/** href prefix of an attachment the native side opens (a fragment, so nothing ever loads it). */
+const ATTACHMENT_HREF = "#nx-attachment:";
+
+/**
+ * Audio and video in the reading view cannot play from the WebView (their bytes need the session
+ * cookie): each becomes a card that opens the native player, like a PDF card.
+ */
+function mediaToCards(root: HTMLElement) {
+  for (const m of root.querySelectorAll<HTMLMediaElement>("audio, video")) {
+    const src = m.getAttribute("src") ?? "";
+    if (!src.startsWith(ATTACHMENT_HREF)) continue;
+    const path = decodeSafe(src.slice(ATTACHMENT_HREF.length));
+    const a = document.createElement("a");
+    a.href = src;
+    a.className = "attachment-card";
+    const name = document.createElement("span");
+    name.className = "attachment-name";
+    name.textContent = m.getAttribute("aria-label") || path.slice(path.lastIndexOf("/") + 1);
+    const meta = document.createElement("span");
+    meta.className = "attachment-meta";
+    meta.textContent = m.tagName === "VIDEO" ? "Video, tap to play" : "Audio, tap to play";
+    a.append(name, meta);
+    m.replaceWith(a);
+  }
+}
+
 function existsIn(names: readonly string[]) {
   const set = new Set(names.map((n) => n.toLowerCase()));
   return (target: string) => {
@@ -257,8 +287,9 @@ export default function NoteEditor(props: Props) {
           setBlobsVersion((v) => v + 1);
         });
       }
-      // Files the editor cannot show inline keep a link that leads nowhere instead of a broken request.
-      return { ...ref, url: url ?? (kindOf(ref.mime) === "image" ? PLACEHOLDER : "#") } satisfies AttachmentRef;
+      // Files the editor cannot show inline link to the native viewer (see onReadingClick) instead
+      // of a request the WebView could not authenticate.
+      return { ...ref, url: url ?? (kindOf(ref.mime) === "image" ? PLACEHOLDER : `${ATTACHMENT_HREF}${encodeURIComponent(ref.path)}`) } satisfies AttachmentRef;
     };
   }, [attachments]);
   const lookupRef = useRef(lookup);
@@ -503,6 +534,31 @@ export default function NoteEditor(props: Props) {
           case "blur":
             v.contentDOM.blur();
             return;
+          case "copyBlockLink": {
+            const doc = v.state.doc.toString();
+            const t = blockTargetAt(doc, v.state.doc.lineAt(v.state.selection.main.head).number - 1);
+            if (t.kind === "none") {
+              void live.current.onCopyLink("", "none");
+              return;
+            }
+            let link: string;
+            if (t.kind === "heading") link = `[[${cmd.name}#${t.text}]]`;
+            else {
+              const id = t.id ?? newBlockId(doc);
+              if (!t.id) {
+                const line = v.state.doc.line(t.line + 1);
+                v.dispatch({ changes: { from: line.to, insert: `${/\s$/.test(line.text) ? "" : " "}^${id}` }, userEvent: "input.blockid" });
+              }
+              link = `[[${cmd.name}#^${id}]]`;
+            }
+            void live.current.onCopyLink(link, t.kind);
+            return;
+          }
+          case "scrollToLine": {
+            const l = v.state.doc.line(Math.min(Math.max(0, cmd.line) + 1, v.state.doc.lines));
+            v.dispatch({ selection: { anchor: l.from }, effects: EditorView.scrollIntoView(l.from, { y: "start", yMargin: 80 }) });
+            return;
+          }
           case "undo":
             undo(v);
             break;
@@ -556,6 +612,7 @@ export default function NoteEditor(props: Props) {
       void renderMath(el, signal);
       void renderMermaid(el, signal);
     };
+    mediaToCards(root);
     draw(root);
     void hydrateEmbeds(root, {
       load: (target) => live.current.loadNote(target),
@@ -589,7 +646,9 @@ export default function NoteEditor(props: Props) {
     if (!a) return;
     const href = a.getAttribute("href") ?? "";
     e.preventDefault();
-    if (href.startsWith("#")) {
+    if (href.startsWith(ATTACHMENT_HREF)) {
+      void live.current.onOpenAttachment(decodeSafe(href.slice(ATTACHMENT_HREF.length).split("#")[0]));
+    } else if (href.startsWith("#")) {
       const id = decodeSafe(href.slice(1));
       e.currentTarget.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
     } else if (href.startsWith("wikilink:")) {

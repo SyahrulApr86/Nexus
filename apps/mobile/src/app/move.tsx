@@ -5,6 +5,7 @@ import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { Icon } from "@/components/icon";
 import { ErrorState, LoadingState } from "@/components/states";
 import { Text } from "@/components/text";
+import { useAttachmentActions } from "@/data/attachments";
 import { useTree, useTreeActions } from "@/data/hooks";
 import { notify } from "@/lib/confirm";
 import { haptic } from "@/lib/haptics";
@@ -12,14 +13,15 @@ import { baseName, joinPath, parentOf } from "@/lib/tree";
 import { space, touch } from "@/theme/tokens";
 import { useTheme } from "@/theme/theme";
 
-type Params = { kind: "note" | "folder"; id?: string; path: string };
+type Params = { kind: "note" | "folder" | "attachment"; id?: string; path: string };
 
-/** Pick a destination folder for a note or folder (the phone's stand-in for drag and drop). */
+/** Pick a destination folder for a note, folder or attachment (the phone's stand-in for drag and drop). */
 export default function MoveSheet() {
   const { kind, id, path } = useLocalSearchParams<Params>();
   const { colors } = useTheme();
   const tree = useTree();
   const actions = useTreeActions();
+  const attachments = useAttachmentActions();
   const from = parentOf(path);
 
   const folders = useMemo(() => {
@@ -44,7 +46,8 @@ export default function MoveSheet() {
     if (dest === from) return router.back();
     const to = joinPath(dest, baseName(path));
     const done = { onSuccess: () => (haptic.success(), router.back()), onError: (e: Error) => notify("Couldn’t move it", e.message) };
-    if (kind === "note" && id) actions.rename.mutate({ id, path: to }, done);
+    if (kind === "attachment") attachments.rename.mutate({ path, to }, done);
+    else if (kind === "note" && id) actions.rename.mutate({ id, path: to }, done);
     else actions.mvdir.mutate({ from: path, to }, done);
   };
 

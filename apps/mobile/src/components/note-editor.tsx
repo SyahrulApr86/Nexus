@@ -1,4 +1,7 @@
+import { adjacentDaily, dailyDate, startOfDay } from "@nexus/core/daily";
+import { countWords } from "@nexus/core/markdown";
 import { MenuView } from "@react-native-menu/menu";
+import * as Clipboard from "expo-clipboard";
 import { router, Stack } from "expo-router";
 import { BookOpen, Ellipsis, Link as LinkIcon, ListTree, Minimize2, PencilLine } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -7,7 +10,8 @@ import { PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native"
 import type { NoteDetail } from "@/api/types";
 import { useBookmarks, useToggleBookmark } from "@/data/bookmarks";
 import { useNote, useTree, useTreeActions } from "@/data/hooks";
-import { useData } from "@/data/provider";
+import { openNotes } from "@/data/open-notes";
+import { usePreferences } from "@/data/preferences";
 import { useNoteSession } from "@/data/use-note-session";
 import type { EditorCommand, EditorHandle, EditorMode, EditorTheme } from "@/editor/bridge";
 import { MAX_LINK_SUGGESTIONS } from "@/editor/bridge";
@@ -16,6 +20,7 @@ import { setEditorPrefs, useEditorPrefs } from "@/editor/prefs";
 import { EditorToolbar } from "@/editor/toolbar";
 import { quiet, useEditorHost } from "@/editor/use-editor-host";
 import { confirm, notify } from "@/lib/confirm";
+import { useOpenLink } from "@/lib/open-link";
 import { haptic } from "@/lib/haptics";
 import { parentOf } from "@/lib/tree";
 import { space, touch } from "@/theme/tokens";
@@ -46,12 +51,21 @@ export function NoteEditor({ id, title }: { id: string; title?: string }) {
 function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
   const { colors, scheme } = useTheme();
   const tree = useTree();
-  const { repo } = useData();
   const actions = useTreeActions();
   const editor = useRef<EditorHandle | null>(null);
   const insets = useSafeAreaInsets();
   const [focused, setFocused] = useState(false);
-  const [mergedNotice, setMergedNotice] = useState(false);
+  // A short notice over the note ("Merged a change made elsewhere", "Path copied").
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flash = useCallback((text: string) => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    setNotice(text);
+    noticeTimer.current = setTimeout(() => setNotice(null), 3000);
+  }, []);
+  useEffect(() => () => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+  }, []);
 
   // The DOM component's handle has no methods until its WebView has loaded: until then the text is
   // only recorded in the session, and onReady sends it.
@@ -69,11 +83,11 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     if (ready.current && typeof editor.current?.setDoc === "function") quiet(editor.current.setDoc(text));
   }, []);
   const onMerged = useCallback(() => {
-    setMergedNotice(true);
-    setTimeout(() => setMergedNotice(false), 4000);
-  }, []);
+    flash("Merged a change made elsewhere");
+  }, [flash]);
   const { state, session } = useNoteSession(n, setDoc, onMerged);
   const host = useEditorHost({ noteId: n.id, session, editor, ready });
+  const { openAttachment } = host;
   const editorPrefs = useEditorPrefs();
   const [reader, setReader] = useState(false);
   const mode = useMemo<EditorMode>(
@@ -100,26 +114,70 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
     [colors, scheme],
   );
 
+  const followLink = useOpenLink();
   const openLink = useCallback(
     async (target: string) => {
-      try {
-        // A link into this note (`[[#Heading]]`): nothing to open.
-        if (!target) return;
-        await session.saveNow();
-        const found = await repo.resolve(target);
-        if (found) return router.push({ pathname: "/note/[id]", params: { id: found.id } });
-        const ok = await confirm({ title: `Create “${target}”?`, body: "No note has this name yet.", confirm: "Create note" });
-        if (!ok) return;
-        const created = await repo.resolve(target, true);
-        if (created) {
-          haptic.success();
-          router.push({ pathname: "/note/[id]", params: { id: created.id } });
-        }
-      } catch (e) {
-        notify("Couldn’t open the link", e instanceof Error ? e.message : undefined);
-      }
+      // A link into this note (`[[#Heading]]`): nothing to open.
+      if (!target) return;
+      // `[[report.pdf]]`: the attachment, not a new note named after it.
+      if (openAttachment(target)) return;
+      await session.saveNow();
+      await followLink(target);
     },
-    [repo, session],
+    [followLink, session, openAttachment],
+  );
+
+  // The outline sheet scrolls this editor to a heading (out of the reading view first, as on the web).
+  const readerRef = useRef(false);
+  useEffect(() => {
+    readerRef.current = reader;
+  }, [reader]);
+  useEffect(() => {
+    return openNotes.onJump(n.id, (line) => {
+      const go = () => {
+        if (typeof editor.current?.exec === "function") quiet(editor.current.exec({ type: "scrollToLine", line }));
+      };
+      if (readerRef.current) {
+        setReader(false);
+        setTimeout(go, 120);
+      } else go();
+    });
+  }, [n.id]);
+
+  // Word and character counts for the status line: follow the text at most every 400 ms, not each keystroke.
+  const canvas = n.path.endsWith(".canvas");
+  const [counts, setCounts] = useState(() => ({ words: countWords(session.text), chars: session.text.length }));
+  const countTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recount = useCallback((text: string) => {
+    if (countTimer.current) clearTimeout(countTimer.current);
+    countTimer.current = setTimeout(() => setCounts({ words: countWords(text), chars: text.length }), 400);
+  }, []);
+  useEffect(() => () => {
+    if (countTimer.current) clearTimeout(countTimer.current);
+  }, []);
+
+  // Previous / next daily note, when this note is one (the web palette's commands).
+  const prefs = usePreferences();
+  const dailyCfg = useMemo(() => ({ folder: prefs.daily.folder, format: prefs.daily.format.trim() || "YYYY-MM-DD" }), [prefs.daily.folder, prefs.daily.format]);
+  const thisDay = useMemo(() => dailyDate(n.path, dailyCfg), [n.path, dailyCfg]);
+  const stepDaily = useCallback(
+    (dir: -1 | 1) => {
+      const hit = adjacentDaily(tree.data?.notes ?? [], dailyCfg, thisDay ?? startOfDay(new Date()), dir);
+      if (hit) router.replace({ pathname: "/note/[id]", params: { id: hit.note.id } });
+      else flash(dir < 0 ? "No earlier daily note" : "No later daily note");
+    },
+    [tree.data, dailyCfg, thisDay, flash],
+  );
+
+  // "Copy block link": the editor works out the link (adding a block id if needed), the phone copies it.
+  const onCopyLink = useCallback(
+    async (link: string, kind: "heading" | "block" | "none") => {
+      if (kind === "none" || !link) return flash("Put the cursor on a heading or paragraph first");
+      await Clipboard.setStringAsync(link);
+      haptic.tap();
+      flash(kind === "heading" ? "Heading link copied" : "Block link copied");
+    },
+    [flash],
   );
 
   const onCommand = useCallback((c: EditorCommand) => {
@@ -146,6 +204,14 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
         { id: "attachments", title: "Attachments…", image: Platform.select({ ios: "paperclip", default: undefined }) },
         { id: "share", title: "Share…", image: Platform.select({ ios: "square.and.arrow.up", default: undefined }) },
         { id: "history", title: "Version history", image: Platform.select({ ios: "clock.arrow.circlepath", default: undefined }) },
+        { id: "outline", title: "Outline", image: Platform.select({ ios: "list.bullet.indent", default: undefined }) },
+        { id: "outgoing", title: "Outgoing links", image: Platform.select({ ios: "arrow.up.right", default: undefined }) },
+        ...(thisDay
+          ? [
+              { id: "daily-prev", title: "Previous daily note", image: Platform.select({ ios: "chevron.left", default: undefined }) },
+              { id: "daily-next", title: "Next daily note", image: Platform.select({ ios: "chevron.right", default: undefined }) },
+            ]
+          : []),
         {
           id: "view",
           title: "View",
@@ -173,6 +239,8 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
         },
         { id: "rename", title: "Rename", image: Platform.select({ ios: "pencil", default: undefined }) },
         { id: "move", title: "Move to…", image: Platform.select({ ios: "folder", default: undefined }) },
+        { id: "copy-path", title: "Copy path", image: Platform.select({ ios: "doc.on.clipboard", default: undefined }) },
+        ...(canvas || reader ? [] : [{ id: "block-link", title: "Copy block link", image: Platform.select({ ios: "link", default: undefined }) }]),
         // visual track: this note's neighbourhood, and the assistant with this note as context
         { id: "graph", title: "Local graph", image: Platform.select({ ios: "point.3.connected.trianglepath.dotted", default: undefined }) },
         { id: "assistant", title: "Ask the assistant", image: Platform.select({ ios: "bubble.left.and.text.bubble.right", default: undefined }) },
@@ -192,10 +260,25 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           return;
         }
         if (e === "template") return router.push({ pathname: "/templates", params: { mode: "insert", id: n.id, name: n.name } });
+        if (e === "copy-path") {
+          await Clipboard.setStringAsync(canvas ? n.path : `${n.path}.md`);
+          haptic.tap();
+          return flash("Path copied");
+        }
+        if (e === "block-link") {
+          if (typeof editor.current?.exec === "function") quiet(editor.current.exec({ type: "copyBlockLink", name: n.name }));
+          return;
+        }
+        if (e === "daily-prev" || e === "daily-next") {
+          await session.saveNow();
+          return stepDaily(e === "daily-prev" ? -1 : 1);
+        }
         if (e === "attachments") return router.push({ pathname: "/attachments", params: { id: n.id, path: n.path, name: n.name } });
         await session.saveNow();
         if (e === "share") return router.push({ pathname: "/share/[id]", params: { id: n.id, name: n.name } });
         if (e === "history") return router.push({ pathname: "/history/[id]", params: { id: n.id, name: n.name } });
+        if (e === "outline") return router.push({ pathname: "/outline/[id]", params: { id: n.id } });
+        if (e === "outgoing") return router.push({ pathname: "/outgoing/[id]", params: { id: n.id } });
         if (nativeEvent.event === "rename") router.push({ pathname: "/name", params: { mode: "rename-note", id: n.id, path: n.path } });
         else if (nativeEvent.event === "move") router.push({ pathname: "/move", params: { kind: "note", id: n.id, path: n.path } });
         else if (nativeEvent.event === "graph") router.push({ pathname: "/graph", params: { note: n.id, scope: "local" } });
@@ -240,7 +323,7 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           ),
         }}
       />
-      {focusMode ? null : <SaveStatus state={state} folder={parentOf(n.path)} noteId={n.id} peers={host.collabStatus.peers} />}
+      {focusMode ? null : <SaveStatus state={state} folder={parentOf(n.path)} noteId={n.id} peers={host.collabStatus.peers} counts={canvas ? undefined : counts} />}
       {focusMode ? (
         <Pressable
           onPress={() => setEditorPrefs({ focus: false })}
@@ -252,10 +335,10 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           <Icon icon={Minimize2} size={18} tone="slate" />
         </Pressable>
       ) : null}
-      {mergedNotice ? (
+      {notice ? (
         <View style={[styles.notice, { backgroundColor: colors.raised, borderColor: colors.mist }]} accessibilityLiveRegion="polite">
           <View style={[styles.noticeDot, { backgroundColor: colors.accent }]} />
-          <Text variant="label">Merged a change made elsewhere</Text>
+          <Text variant="label">{notice}</Text>
         </View>
       ) : null}
       <View style={styles.editor}>
@@ -266,9 +349,13 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           noteNames={noteNames}
           theme={editorTheme}
           mode={mode}
-          onChange={async (text) => session.change(text)}
+          onChange={async (text) => {
+            session.change(text);
+            recount(text);
+          }}
           onOpenLink={async (target) => openLink(target)}
           onFocusChange={async (f) => setFocused(f)}
+          onCopyLink={onCopyLink}
           onReady={onReady}
           dom={{
             style: { flex: 1, backgroundColor: colors.sheet },

@@ -1,4 +1,5 @@
 import { collabUrl } from "@nexus/editor/collab/mode";
+import { createAttachmentLookup } from "@nexus/editor/markdown/attachments";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -102,6 +103,28 @@ export function useEditorHost({
     if (/^https?:/i.test(href)) await WebBrowser.openBrowserAsync(href).catch(() => undefined);
     else if (/^mailto:/i.test(href)) await Linking.openURL(href).catch(() => undefined);
   }, []);
+  // Attachments open in the viewer sheet (image, PDF, audio, video, or "open in another app").
+  const lookup = useMemo(() => createAttachmentLookup(attachments), [attachments]);
+  const showAttachment = useCallback((path: string, mime: string) => {
+    router.push({ pathname: "/attachment", params: { path, mime } });
+  }, []);
+  /** A link target that names an attachment opens it; false when it names none (then it is a note link). */
+  const openAttachment = useCallback(
+    (target: string): boolean => {
+      const ref = lookup(target);
+      if (!ref) return false;
+      showAttachment(ref.path, ref.mime);
+      return true;
+    },
+    [lookup, showAttachment],
+  );
+  const onOpenAttachment = useCallback(
+    async (path: string) => {
+      const ref = lookup(path);
+      showAttachment(ref?.path ?? path, ref?.mime ?? "application/octet-stream");
+    },
+    [lookup, showAttachment],
+  );
   const onOpenTag = useCallback(async (tag: string) => {
     router.navigate({ pathname: "/(tabs)/search", params: { q: `tag:${tag}` } });
   }, []);
@@ -187,6 +210,7 @@ export function useEditorHost({
 
   return {
     collabStatus,
+    openAttachment,
     props: {
       noteId,
       attachments,
@@ -203,6 +227,7 @@ export function useEditorHost({
       notify: onNotify,
       onOpenUrl,
       onOpenTag,
+      onOpenAttachment,
     },
   };
 }

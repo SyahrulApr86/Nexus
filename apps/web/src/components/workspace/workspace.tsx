@@ -49,7 +49,7 @@ import { newCanvas } from "./canvas/create"; // canvas track
 import { canvasTitle, isCanvasPath } from "@/lib/canvas"; // canvas track
 import { SettingsDialog } from "./settings";
 import { IconButton, Shortcut, Toasts } from "./ui";
-import { splitFrontmatter } from "@nexus/core/markdown";
+import { countWords } from "@nexus/core/markdown";
 /* vaults-ui */
 import { VaultSwitcher, VaultsHost, openCreateVault, openVaults } from "./vaults";
 import { ShareHost, openShare } from "./share-dialog";
@@ -399,17 +399,6 @@ function RightSidebar() {
 
 const nf = new Intl.NumberFormat("en");
 
-/** Words of prose: markdown syntax (list markers, task boxes, fences, link targets) is not counted. */
-function countWords(s: string) {
-  const body = splitFrontmatter(s)
-    .body.replace(/^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, "$1")
-    .replace(/^[ \t]*(?:`{3,}|~{3,}).*$/gm, "")
-    .replace(/\]\([^)\s]*(?:\s+"[^"]*")?\)/g, "]")
-    .replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
-    .replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%/g, " ");
-  const m = body.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu);
-  return m ? m.length : 0;
-}
 
 const SAVE_TEXT = {
   saved: "Saved",

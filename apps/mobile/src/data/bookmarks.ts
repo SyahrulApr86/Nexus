@@ -37,3 +37,31 @@ export function useToggleBookmark() {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 }
+
+/** Moves one bookmark (the web panel's drag order, through PATCH /api/bookmarks), shown at once. */
+export function useMoveBookmark() {
+  const { api, vault } = useData();
+  const qc = useQueryClient();
+  const b = useMemo(() => bookmarksApi(api), [api]);
+  const key = keys.bookmarks(vault);
+  return useMutation({
+    mutationFn: (order: string[]) => b.reorder(order),
+    onMutate: async (order: string[]) => {
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<Bookmark[]>(key);
+      if (prev) {
+        const byId = new Map(prev.map((x) => [x.noteId, x]));
+        qc.setQueryData<Bookmark[]>(
+          key,
+          order.flatMap((id, position) => {
+            const x = byId.get(id);
+            return x ? [{ ...x, position }] : [];
+          }),
+        );
+      }
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => qc.setQueryData(key, ctx?.prev),
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
+}
