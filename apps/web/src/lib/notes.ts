@@ -180,9 +180,21 @@ async function assertUnchanged(tx: Exec, vaultId: string, id: string, base: Date
     throw new HttpError(409, "The note changed since it was loaded", { error: "conflict", note: cur });
 }
 
+/** The note fields clients see: never the generated search columns (large, internal). */
+const noteFields = {
+  id: note.id,
+  vaultId: note.vaultId,
+  path: note.path,
+  name: note.name,
+  content: note.content,
+  frontmatter: note.frontmatter,
+  createdAt: note.createdAt,
+  updatedAt: note.updatedAt,
+};
+
 async function getOwned(vaultId: string, id: string) {
   const [n] = await db
-    .select()
+    .select(noteFields)
     .from(note)
     .where(and(eq(note.vaultId, vaultId), eq(note.id, id)))
     .limit(1);
@@ -237,9 +249,7 @@ export async function getNote(vaultId: string, id: string) {
     : [];
   const byId = new Map(contents.map((c) => [c.id, c.content ?? ""]));
   const backlinks = sources.map((s) => ({ ...s, context: linkContext(byId.get(s.id) ?? "", keys) }));
-  const { search: _s, ...rest } = n;
-  void _s;
-  return { ...rest, backlinks };
+  return { ...n, backlinks };
 }
 
 /**
@@ -250,16 +260,7 @@ export async function getNote(vaultId: string, id: string) {
 export async function getNotesBatch(vaultId: string, ids: string[]) {
   if (!ids.length) return [];
   return db
-    .select({
-      id: note.id,
-      vaultId: note.vaultId,
-      path: note.path,
-      name: note.name,
-      content: note.content,
-      frontmatter: note.frontmatter,
-      createdAt: note.createdAt,
-      updatedAt: note.updatedAt,
-    })
+    .select(noteFields)
     .from(note)
     .where(and(eq(note.vaultId, vaultId), inArray(note.id, ids)))
     .orderBy(asc(note.path));
