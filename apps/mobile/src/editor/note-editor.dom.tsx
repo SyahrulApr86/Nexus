@@ -608,6 +608,11 @@ export default function NoteEditor(props: Props) {
   useEffect(() => {
     const root = reading.current;
     if (!mode.reader || !root) return;
+    // The diagram library reads its colours from the page root, as on the web; this page keeps them
+    // on its own wrapper, so without this mermaid drew light boxes in dark mode.
+    const rootStyle = document.documentElement.style;
+    for (const [k, v] of Object.entries(cssVariables(theme))) rootStyle.setProperty(k, String(v));
+    rootStyle.colorScheme = theme.scheme;
     const signal = { cancelled: false };
     const draw = (el: HTMLElement) => {
       void renderMath(el, signal);
@@ -625,7 +630,7 @@ export default function NoteEditor(props: Props) {
     return () => {
       signal.cancelled = true;
     };
-  }, [html, mode.reader, noteId, blobsVersion]);
+  }, [html, mode.reader, noteId, blobsVersion, theme]);
 
   const onReadingClick = (e: MouseEvent<HTMLElement>) => {
     const el = e.target as HTMLElement;
