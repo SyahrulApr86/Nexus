@@ -56,6 +56,15 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
   // The DOM component's handle has no methods until its WebView has loaded: until then the text is
   // only recorded in the session, and onReady sends it.
   const ready = useRef(false);
+  // After unmount a bridge call fails inside expo's DOM proxy, which drops the native promise, so
+  // the rejection ("DomWebView.injectJavaScript rejected") is unhandled and out of reach of quiet().
+  // Late callers (a socket closing, a save landing) check `ready` first.
+  useEffect(
+    () => () => {
+      ready.current = false;
+    },
+    [],
+  );
   const setDoc = useCallback((text: string) => {
     if (ready.current && typeof editor.current?.setDoc === "function") quiet(editor.current.setDoc(text));
   }, []);

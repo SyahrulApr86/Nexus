@@ -168,7 +168,11 @@ export function useEditorHost({
   useEffect(() => {
     const open = sockets.current;
     return () => {
-      for (const ws of open.values()) ws.close(1000);
+      // Detach first: a close event arriving after the editor is gone has nowhere to go.
+      for (const ws of open.values()) {
+        ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+        ws.close(1000);
+      }
       open.clear();
     };
   }, []);
