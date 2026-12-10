@@ -2,16 +2,22 @@ import { Stack, ThemeProvider as NavigationThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { StyleSheet } from "react-native";
+import { LogBox, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { AuthProvider, useAuth } from "@/auth/auth";
 import { DataProvider } from "@/data/provider";
 import { useLiveSync } from "@/live/use-live-sync";
 import { RecentTracker } from "@/components/recent-tracker";
+import { SheetLayout, sheetNeedsInset } from "@/components/sheet-layout";
 import { useAppFonts } from "@/theme/fonts";
 import { headerOptions, navigationTheme } from "@/theme/navigation";
 import { ThemeProvider, useTheme } from "@/theme/theme";
+
+// Expo's DOM component wrapper sends props and native-action results to the editor WebView with
+// injectJavaScript and does not catch the rejection when that WebView has just been removed (leaving
+// a note). Nothing is lost then: the note session saved on the native side already.
+LogBox.ignoreLogs(["Unable to find the 'DomWebView' view with tag"]);
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -61,7 +67,12 @@ function RootStack() {
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       {user ? <LiveSync /> : null}
       <RecentTracker />
-      <Stack screenOptions={headerOptions(colors)}>
+      <Stack
+        screenOptions={headerOptions(colors)}
+        screenLayout={({ options, children }) =>
+          sheetNeedsInset && options.presentation === "formSheet" && options.headerShown !== false ? <SheetLayout>{children}</SheetLayout> : children
+        }
+      >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Protected guard={!user}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />

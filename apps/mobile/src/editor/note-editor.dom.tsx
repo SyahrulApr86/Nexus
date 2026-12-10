@@ -5,7 +5,7 @@ import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, t
 import { defaultKeymap, historyKeymap, indentLess, indentMore, redo, undo } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
-import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { blockTargetAt, diffText, newBlockId } from "@nexus/core/markdown";
 import { imageEmbeds, refreshImages } from "@nexus/editor/attachments/image-embeds";
@@ -370,7 +370,8 @@ export default function NoteEditor(props: Props) {
           EditorView.lineWrapping,
           noteTheme,
           // The phone's own measure and padding: the note fills the screen, the toolbar rides on the keyboard.
-          EditorView.theme({
+          // Prec.high: among themes the earlier one wins, so without it noteTheme's padding (4px 0) applies.
+          Prec.high(EditorView.theme({
             "&": { fontSize: "inherit" },
             ".cm-content": { padding: "12px 20px 40vh", maxWidth: "46rem", margin: "0 auto" },
             ".cm-tooltip": {
@@ -391,7 +392,7 @@ export default function NoteEditor(props: Props) {
               boxShadow: "inset 1px 0 0 var(--accent)",
             },
             ".cm-completionMatchedText": { textDecoration: "none", color: "var(--mark-ink)" },
-          }),
+          })),
           placeholder("Start writing…"),
           markdown({ base: markdownLanguage }),
           syntaxHighlighting(noteHighlight),
