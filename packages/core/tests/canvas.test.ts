@@ -15,8 +15,8 @@ import {
   rewriteCanvasLinks,
   serializeCanvas,
   type CanvasDoc,
-} from "@/lib/canvas";
-import { canvasReducer, initCanvasState, withGroupContents, type CanvasState } from "@/lib/canvas/reducer";
+} from "../src/canvas";
+import { canvasReducer, initCanvasState, withGroupContents, type CanvasState } from "../src/canvas-reducer";
 
 const sample = {
   nodes: [
@@ -278,5 +278,20 @@ describe("normalizeWebUrl", () => {
     expect(normalizeWebUrl("javascript:alert(1)")).toBeNull();
     expect(normalizeWebUrl("https://javascript:alert(1)")).toBeNull();
     expect(normalizeWebUrl("mailto:a@b.c")).toBeNull();
+  });
+});
+
+describe("newCanvasId without Web Crypto (Hermes)", () => {
+  it("still makes 16 hex digits", async () => {
+    const { newCanvasId } = await import("../src/canvas");
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
+    try {
+      const ids = new Set(Array.from({ length: 50 }, () => newCanvasId()));
+      for (const id of ids) expect(id).toMatch(/^[0-9a-f]{16}$/);
+      expect(ids.size).toBe(50);
+    } finally {
+      if (saved) Object.defineProperty(globalThis, "crypto", saved);
+    }
   });
 });

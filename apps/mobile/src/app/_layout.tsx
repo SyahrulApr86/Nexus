@@ -84,6 +84,11 @@ function RootStack() {
           {/* app-screens track */}
           <Stack.Screen name="calendar" options={{ ...sheet, title: "Calendar" }} />
           <Stack.Screen name="switcher" options={{ ...sheet, sheetAllowedDetents: [1], headerShown: false }} />
+          <Stack.Screen name="graph" options={{ title: "Graph" }} />
+          <Stack.Screen name="canvas/[id]" options={{ title: "" }} />
+          <Stack.Screen name="assistant" options={{ title: "Assistant" }} />
+          <Stack.Screen name="assistant-history" options={{ ...sheet, title: "Chats" }} />
+          <Stack.Screen name="graph-settings" options={{ ...sheet, sheetAllowedDetents: [0.6, 1], title: "Graph settings" }} />
         </Stack.Protected>
       </Stack>
     </NavigationThemeProvider>

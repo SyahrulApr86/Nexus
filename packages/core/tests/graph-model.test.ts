@@ -11,7 +11,7 @@ import {
   soleTag,
   type GraphNodeData,
   type GraphSettings,
-} from "@/components/workspace/graph/model";
+} from "../src/graph";
 
 const node = (id: string, path: string, tags: string[] = [], ghost = false): GraphNodeData => ({
   id,

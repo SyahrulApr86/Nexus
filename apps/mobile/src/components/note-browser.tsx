@@ -1,7 +1,8 @@
 import { MenuView } from "@react-native-menu/menu";
+import { emptyCanvas, serializeCanvas } from "@nexus/core/canvas"; // visual track
 import { FlashList } from "@shopify/flash-list";
 import { router, Stack } from "expo-router";
-import { Command, FilePlus, FolderOpen, Plus } from "lucide-react-native";
+import { Command, FilePlus, FolderOpen, MessageCircle, Plus, Waypoints } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
 import { Platform, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { useTree, useTreeActions } from "@/data/hooks";
@@ -12,6 +13,7 @@ import { space, touch } from "@/theme/tokens";
 import { useTheme } from "@/theme/theme";
 import { BookmarksSection } from "./bookmarks-section";
 import { EntryRow, type EntryAction } from "./entry-row";
+import { IconButton } from "./icon-button"; // visual track
 import { Icon } from "./icon";
 import { EmptyState, ErrorState, LoadingState } from "./states";
 import { Text } from "./text";
@@ -87,12 +89,24 @@ export function NoteBrowser({ folder }: { folder: string }) {
         { id: "note", title: "New note", image: Platform.select({ ios: "square.and.pencil", default: undefined }) },
         { id: "template", title: "New from template", image: Platform.select({ ios: "doc.on.doc", default: undefined }) },
         { id: "folder", title: "New folder", image: Platform.select({ ios: "folder.badge.plus", default: undefined }) },
+        // visual track: an empty canvas, named by the server ("Untitled.canvas", "Untitled 1.canvas"…), as on the web
+        { id: "canvas", title: "New canvas", image: Platform.select({ ios: "rectangle.3.group", default: undefined }) },
       ]}
-      onPressAction={({ nativeEvent }) =>
-        nativeEvent.event === "template"
-          ? router.push({ pathname: "/templates", params: { mode: "new", folder } })
-          : router.push({ pathname: "/name", params: { mode: nativeEvent.event === "folder" ? "new-folder" : "new-note", folder } })
-      }
+      onPressAction={({ nativeEvent }) => {
+        if (nativeEvent.event === "canvas")
+          return actions.create.mutate(
+            { path: folder ? `${folder}/Untitled.canvas` : "Untitled.canvas", content: serializeCanvas(emptyCanvas()) },
+            {
+              onSuccess: (c) => {
+                haptic.success();
+                router.push({ pathname: "/canvas/[id]", params: { id: c.id } });
+              },
+              onError: (e) => notify("Couldn’t create the canvas", e.message),
+            },
+          );
+        if (nativeEvent.event === "template") return router.push({ pathname: "/templates", params: { mode: "new", folder } });
+        router.push({ pathname: "/name", params: { mode: nativeEvent.event === "folder" ? "new-folder" : "new-note", folder } });
+      }}
     >
       <Pressable accessibilityRole="button" accessibilityLabel="New note or folder" hitSlop={8} style={styles.headerButton}>
         <Icon icon={Plus} size={22} tone="accentInk" />
@@ -116,6 +130,9 @@ export function NoteBrowser({ folder }: { folder: string }) {
             >
               <Icon icon={Command} size={21} tone="accentInk" />
             </Pressable>
+            {/* visual track: the assistant and the vault's graph */}
+            <IconButton label="Assistant" icon={MessageCircle} tone="accentInk" onPress={() => router.push("/assistant")} />
+            <IconButton label="Graph" icon={Waypoints} tone="accentInk" onPress={() => router.push("/graph")} />
             {newMenu}
           </View>
         ),

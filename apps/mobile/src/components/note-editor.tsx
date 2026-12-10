@@ -164,6 +164,9 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
         },
         { id: "rename", title: "Rename", image: Platform.select({ ios: "pencil", default: undefined }) },
         { id: "move", title: "Move to…", image: Platform.select({ ios: "folder", default: undefined }) },
+        // visual track: this note's neighbourhood, and the assistant with this note as context
+        { id: "graph", title: "Local graph", image: Platform.select({ ios: "point.3.connected.trianglepath.dotted", default: undefined }) },
+        { id: "assistant", title: "Ask the assistant", image: Platform.select({ ios: "bubble.left.and.text.bubble.right", default: undefined }) },
         { id: "delete", title: "Delete", attributes: { destructive: true }, image: Platform.select({ ios: "trash", default: undefined }) },
       ]}
       onPressAction={async ({ nativeEvent }) => {
@@ -186,6 +189,8 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
         if (e === "history") return router.push({ pathname: "/history/[id]", params: { id: n.id, name: n.name } });
         if (nativeEvent.event === "rename") router.push({ pathname: "/name", params: { mode: "rename-note", id: n.id, path: n.path } });
         else if (nativeEvent.event === "move") router.push({ pathname: "/move", params: { kind: "note", id: n.id, path: n.path } });
+        else if (nativeEvent.event === "graph") router.push({ pathname: "/graph", params: { note: n.id, scope: "local" } });
+        else if (nativeEvent.event === "assistant") router.push({ pathname: "/assistant", params: { note: n.id } });
         else if (nativeEvent.event === "delete") {
           haptic.warning();
           if (await confirm({ title: `Delete “${n.name}”?`, confirm: "Delete note", danger: true }))

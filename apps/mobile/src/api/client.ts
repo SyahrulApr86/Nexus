@@ -76,7 +76,8 @@ export function createApi(config: ApiConfig) {
   }
 
   return {
-    /** Any endpoint, with the session, vault and error handling above, for API modules kept in their own files (./sync.ts, ./history.ts, …). */
+    /** Any JSON endpoint, with the session, vault header and error handling above. Feature modules
+     * under src/api/ (sync, history, graph, canvas, ai, …) build on this instead of growing this file. */
     request: req,
     /** For URLs the app hands to a native view (an image source): the server, session and vault headers. */
     endpoint: async (path: string) => {

@@ -1,37 +1,9 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
-import {
-  anchor,
-  arrowHead,
-  bestSides,
-  colorVars,
-  edgePath,
-  type CanvasDoc,
-  type CanvasEdge,
-  type EdgeGeometry,
-  type Point,
-  type Side,
-} from "@/lib/canvas";
+import { arrowHead, colorVars, edgePath, type PlacedEdge, type Point, type Side } from "@/lib/canvas";
 
-export type PlacedEdge = { edge: CanvasEdge; geo: EdgeGeometry; from: string; to: string };
-
-/** Geometry of every connection whose two cards exist; `names` gives each card's short label. */
-export function placeEdges(doc: CanvasDoc, names: Map<string, string>): PlacedEdge[] {
-  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-  const out: PlacedEdge[] = [];
-  for (const edge of doc.edges) {
-    const a = byId.get(edge.fromNode);
-    const b = byId.get(edge.toNode);
-    if (!a || !b) continue;
-    const [sa, sb] = bestSides(a, b);
-    const fromSide = edge.fromSide ?? sa;
-    const toSide = edge.toSide ?? sb;
-    const geo = edgePath(anchor(a, fromSide), fromSide, anchor(b, toSide), toSide);
-    out.push({ edge, geo, from: names.get(a.id) ?? "card", to: names.get(b.id) ?? "card" });
-  }
-  return out;
-}
+export { placeEdges, type PlacedEdge } from "@/lib/canvas";
 
 /** The lines and arrowheads, under the cards. Decorative to assistive tech: the knobs carry the names. */
 export const EdgeLines = memo(function EdgeLines({
