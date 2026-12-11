@@ -174,7 +174,7 @@ Compose menjalankan empat service: `db` (Postgres), `migrate` (menerapkan migras
 | Path | Tujuan | Catatan |
 |---|---|---|
 | `/collab` (dan `/collab/...`) | `127.0.0.1:COLLAB_PORT` (default 3001) | WebSocket: proxy harus meneruskan `Upgrade`/`Connection` |
-| semua path lain | `127.0.0.1:APP_PORT` (default 3000) | |
+| semua path lain | `127.0.0.1:APP_PORT` (default 3000) | Termasuk `/.well-known/*`: discovery OAuth untuk klien MCP dilayani app |
 
 Caddy:
 
@@ -322,6 +322,7 @@ apps/web/src/lib/markdown/attachments.ts  lookup lampiran ala Obsidian dan rende
 apps/web/src/lib/search.ts             pencarian ala Obsidian: AST ke SQL, peringkat, snippet, typo; dipakai /api/search dan MCP
 apps/web/src/lib/history.ts            riwayat catatan: kebijakan snapshot, retensi, baca revisi
 apps/web/src/lib/bookmarks.ts          bookmark: tambah, hapus, urutkan
+apps/web/src/lib/oauth/                OAuth untuk /api/mcp: konfigurasi, discovery, pendaftaran klien, persetujuan, grant, verifikasi token
 apps/web/src/lib/markdown/render.ts    markdown ke HTML (sanitized) untuk mode baca
 apps/web/src/app/api/*                 REST API (semua query dibatasi ke vault milik user)
 apps/web/src/components/workspace/*    UI: editor, file tree, panel, palette, graph
@@ -552,6 +553,38 @@ Semua route memakai sesi cookie dan guard yang sama dengan route lain (Origin sa
 
 Nexus adalah server [Model Context Protocol](https://modelcontextprotocol.io) di `POST /api/mcp` (Streamable HTTP, stateless, jadi jalan di banyak instance app). Claude Code, Claude Desktop, dan klien MCP lain bisa mencari, membaca, dan menulis catatan di satu vault. Dibangun dengan SDK resmi `@modelcontextprotocol/server` 2.4.0 (Apache-2.0, provenance npm), versi dipin persis.
 
+Ada dua cara masuk, dan keduanya menghasilkan hak akses yang sama (satu vault, `read` atau `write`):
+
+- **Masuk lewat OAuth**: klien cukup diberi URL `https://domain-anda/api/mcp`, lalu pengguna masuk di Nexus dan memilih vault di halaman persetujuan. Ini cara untuk custom connector Claude (claude.ai, aplikasi desktop, aplikasi ponsel).
+- **Token pribadi** `nxs_…`: untuk klien yang tidak bisa masuk sendiri, misalnya skrip atau plugin Claude Code (`plugins/nexus`).
+
+### Masuk lewat OAuth (tanpa token)
+
+Di Claude: Settings, Connectors, Add custom connector, isi `https://domain-anda/api/mcp` persis seperti itu (tanpa garis miring di akhir). Claude membuka halaman login Nexus, lalu halaman persetujuan `/oauth/consent` yang menampilkan nama aplikasi, host tujuan redirect (nama aplikasi dipilih sendiri oleh pendaftar, jadi host-lah yang menunjukkan ke mana jawaban dikirim), dan akun yang sedang masuk. Pengguna memilih satu vault dan tingkat akses (default `read`), lalu Allow atau Deny.
+
+Nexus menjadi authorization server OAuth 2.1 untuk satu resource, `/api/mcp`, memakai `@better-auth/mcp` dan `@better-auth/oauth-provider` (dipin ke 1.7.21, sama dengan `better-auth`) serta plugin JWT Better Auth:
+
+| Langkah | Endpoint | Catatan |
+|---|---|---|
+| Discovery resource (RFC 9728) | `/.well-known/oauth-protected-resource` dan `/.well-known/oauth-protected-resource/api/mcp` | Disebut di header `WWW-Authenticate` setiap jawaban `401` dari `/api/mcp` (`resource_metadata="…"`). |
+| Discovery server (RFC 8414) | `/.well-known/oauth-authorization-server/api/auth`, juga di root dan `/.well-known/openid-configuration[/api/auth]` | Issuer `https://domain-anda/api/auth`. Tanpa DPoP dan tanpa grant `client_credentials`. |
+| Pendaftaran klien (RFC 7591) | `POST /api/auth/oauth2/register` | Terbuka tanpa login, dengan batas di bawah. |
+| Otorisasi | `GET /api/auth/oauth2/authorize` | PKCE `S256` wajib. Setiap otorisasi menampilkan halaman persetujuan (`prompt=consent`), kecuali klien meminta `prompt=none`. |
+| Token | `POST /api/auth/oauth2/token` | Access token JWT (RFC 9068) berumur 1 jam dengan `aud` = `https://domain-anda/api/mcp`, refresh token 30 hari yang berganti setiap kali dipakai. |
+| Jawaban persetujuan | `POST /api/oauth/consent` | Cookie sesi, guard route biasa. Body `{ oauthQuery, accept, vaultId?, scope? }`, jawaban `{ url }` yang dibuka browser. |
+| Aplikasi tersambung | `GET /api/oauth/grants`, `DELETE /api/oauth/grants/[id]` | Daftar di Settings, AI assistants, Connected apps. `DELETE` memutus aplikasi seketika. |
+
+Scope OAuth hanya `openid` (id pengguna saja, tanpa nama atau email) dan `offline_access` (refresh token). Scope lain yang diminta klien dibuang, tidak ditolak, karena sebagian klien MCP meminta scope milik mereka sendiri. Vault dan tingkat akses tidak dibawa token: keduanya disimpan di tabel `oauth_vault_grant` (satu baris per pengguna dan klien), dan `/api/mcp` membacanya pada setiap request.
+
+Keamanan OAuth:
+
+- **Pendaftaran terbuka, dibatasi.** Redirect URI wajib `https`, atau `http` di `localhost`/`127.0.0.1`/`[::1]` untuk klien di mesin pengguna; maksimal 5 URI, URL maksimal 2.048 karakter, nama klien maksimal 100 karakter tanpa karakter kontrol atau bidi. Field yang membuat server mengambil URL pilihan pendaftar (`jwks_uri`, back-channel logout) atau melemahkan pemeriksaan (`skip_consent`, `require_pkce`) ditolak. Maksimal 10 pendaftaran per jam per alamat (rate limiter Better Auth, aktif di production) dan 100 per jam total. Klien tanpa persetujuan dihapus setelah 7 hari. Body request ke `/api/auth/oauth2/*` maksimal 16 KiB.
+- **Token terikat ke `/api/mcp`.** `/api/mcp` hanya menerima JWT bertipe `at+jwt` dengan `iss`, `aud`, `exp`, dan `azp` yang benar, diverifikasi dengan kunci di proses sendiri (tanpa request jaringan). Token opaque, token DPoP, dan JWT lain yang ditandatangani kunci yang sama ditolak.
+- **Pemutusan berlaku seketika.** Disconnect menghapus grant, mencabut refresh token, dan menghapus persetujuan tersimpan. Access token yang belum kedaluwarsa pun langsung ditolak karena grant dicek setiap request. Access token yang terbit sebelum persetujuan terakhir juga ditolak, jadi token lama tidak pernah menjangkau vault yang baru dipilih.
+- **Kode sekali pakai.** Kode otorisasi yang dipakai dua kali membuat refresh token hasil kode itu dicabut.
+- **Kunci tanda tangan** disimpan di tabel `jwks`, terenkripsi dengan `BETTER_AUTH_SECRET`. Mengganti secret membuat kunci lama tidak bisa dibuka: hapus isi tabel `jwks`, lalu setiap aplikasi tersambung harus menyambung ulang.
+- Rate limit `/api/mcp` dan penghitung token yang ditolak berlaku sama untuk token OAuth dan token pribadi.
+
 ### Membuat token
 
 Token pribadi dibuat lewat `<McpTokensSection />` (`src/components/mcp/`) di Settings, atau lewat API (cookie sesi, guard yang sama dengan route lain: Origin sama, body JSON, batas ukuran):
@@ -610,7 +643,7 @@ Juga resource `nexus://note/{path}` (daftar 500 catatan terbaru). Semua tulisan 
 ### Keamanan
 
 - **Token = kata sandi** untuk vault itu. Simpan rahasia, pilih `read` kalau cukup, beri tanggal kedaluwarsa, cabut kalau tidak dipakai.
-- `/api/mcp` hanya menerima `Authorization: Bearer`. Cookie sesi tidak pernah mengautentikasi MCP, dan token tidak pernah membuka route cookie (`/api/tokens` pun tidak). Tanpa token, token salah, dicabut, atau kedaluwarsa dijawab `401` dengan `WWW-Authenticate: Bearer` yang sama.
+- `/api/mcp` hanya menerima `Authorization: Bearer` (token pribadi `nxs_` atau access token OAuth). Cookie sesi tidak pernah mengautentikasi MCP, dan token tidak pernah membuka route cookie (`/api/tokens` pun tidak). Tanpa token, token salah, dicabut, atau kedaluwarsa dijawab `401` dengan `WWW-Authenticate: Bearer realm="nexus", resource_metadata="…"` yang sama (ditambah `error="invalid_token"` kalau token dikirim).
 - Request dari halaman browser situs lain (`Origin` asing) ditolak `403`; tidak ada header CORS. Body hanya `application/json`, maksimal 12 MiB (`413`).
 - Rate limit: 120 panggilan per menit per token, dan 20 token yang ditolak per menit per alamat klien (setelah itu `429` tanpa lookup database). Penghitungnya di memori satu proses, sama seperti rate limit lain. Di belakang reverse proxy, alamat klien dibaca dari `X-Forwarded-For` (lihat `NEXUS_TRUSTED_PROXIES`).
 - Token, isi catatan, dan argumen tool tidak pernah dicatat di log (hanya kelas dan kode error, `logError`). Isi catatan dikirim ke model sebagai data dengan pengingat agar tidak diikuti sebagai instruksi.

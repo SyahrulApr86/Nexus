@@ -5,6 +5,13 @@ Gives Claude the Nexus MCP server: search, read, list, query and write notes in 
 `get_recent_notes`, `query_notes`, `create_note`, `update_note`, `append_to_note`, `move_note`).
 Notes cannot be deleted through it.
 
+## Or connect by signing in
+
+Claude (claude.ai, the desktop app and the phone app) can connect without a plugin or a token: in
+Claude, open Settings, Connectors, Add custom connector, and enter your server's MCP URL, for
+example `https://nexus.example.com/api/mcp`. You sign in to Nexus and choose the vault and what
+Claude may do; Settings, AI assistants, Connected apps lists it, with Disconnect.
+
 ## Install
 
 1. In Nexus, open Settings, AI assistants, and create a token. Pick read-only or read and write.
