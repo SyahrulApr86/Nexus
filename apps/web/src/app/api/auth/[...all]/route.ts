@@ -18,7 +18,8 @@ export async function POST(req: Request) {
       if (e instanceof HttpError) return Response.json({ error: "invalid_request", error_description: e.message }, { status: e.status });
       throw e;
     }
-    req = new Request(req, { body: body as BodyInit });
+    // Rebuilt from its parts: Next's request object cannot be passed to the Request constructor.
+    req = new Request(req.url, { method: req.method, headers: req.headers, body: body as BodyInit });
   }
   return toNextJsHandler(getAuth()).POST(req);
 }

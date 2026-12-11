@@ -183,6 +183,8 @@ describeDb("OAuth for the MCP endpoint", () => {
       expect(m.registration_endpoint).toBe(`${ISSUER}/oauth2/register`);
       expect(m.code_challenge_methods_supported).toEqual(["S256"]);
       expect(m.scopes_supported).toEqual(["openid", "offline_access"]);
+      expect(m.grant_types_supported).toEqual(["authorization_code", "refresh_token"]);
+      expect(m.dpop_signing_alg_values_supported).toBeUndefined();
     }
   });
 
@@ -344,6 +346,15 @@ describeDb("OAuth for the MCP endpoint", () => {
     const write = await c.callTool({ name: "create_note", arguments: { path: "Inbox/From OAuth", content: "x" } });
     expect(write.isError).toBe(true);
     expect(await db.select().from(note).where(and(eq(note.vaultId, vaultA), eq(note.path, "Inbox/From OAuth")))).toHaveLength(0);
+  });
+
+  it("refuses a DPoP proof at the token endpoint", async () => {
+    const res = await auth("/oauth2/token", {
+      ...form({ grant_type: "refresh_token", refresh_token: readRefresh, client_id: clientId, resource: RESOURCE }),
+      headers: { "content-type": "application/x-www-form-urlencoded", dpop: "eyJ0eXAiOiJkcG9wK2p3dCJ9.e30.sig" },
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error?: string }).error).toBe("invalid_dpop_proof");
   });
 
   it("refreshes with a rotated refresh token", async () => {

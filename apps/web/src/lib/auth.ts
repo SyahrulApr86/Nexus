@@ -138,6 +138,8 @@ export function oauthPlugins() {
       allowUnauthenticatedClientRegistration: true,
       // A client on the user's machine registers an http://localhost callback: register it as native.
       clientRegistrationDefaultApplicationType: "infer",
+      // Users only: no client_credentials grant (and so no machine tokens without a user and a vault).
+      grantTypes: ["authorization_code", "refresh_token"],
       accessTokenExpiresIn: OAUTH_LIMITS.accessTokenSeconds,
       refreshTokenExpiresIn: OAUTH_LIMITS.refreshTokenSeconds,
       // Nobody manages clients or resources through the API: they register themselves, and a user
@@ -155,7 +157,9 @@ export function oauthPlugins() {
  * - /oauth2/authorize: unknown scopes are dropped rather than refused, and every authorization
  *   shows the consent page (prompt=consent) unless the client asked for no interaction at all: the
  *   vault and access level are chosen there, so they are always fresh and always the user's choice.
- * - /oauth2/token: unknown scopes dropped from a refresh request.
+ * - /oauth2/token: unknown scopes dropped from a refresh request, and a DPoP proof refused: a
+ *   DPoP-bound token would be useless at /api/mcp, which takes bearer tokens only and advertises no
+ *   DPoP (src/lib/oauth/discovery.ts).
  * The query and body objects are the endpoint's own, so they are changed in place.
  */
 export const onOAuthRequest = createAuthMiddleware(async (ctx) => {
@@ -190,6 +194,8 @@ export const onOAuthRequest = createAuthMiddleware(async (ctx) => {
     return;
   }
   if (ctx.path === "/oauth2/token") {
+    if (ctx.request?.headers.get("dpop"))
+      throw new APIError("BAD_REQUEST", { error: "invalid_dpop_proof", error_description: "DPoP is not supported here" });
     const body = ctx.body as Record<string, unknown> | undefined;
     if (body?.grant_type === "refresh_token" && body.scope !== undefined) {
       const scope = filterScopes(body.scope);

@@ -37,12 +37,23 @@ export async function serveProtectedResourceMetadata(req: Request) {
   return Response.json(protectedResourceMetadata(), { headers: PUBLIC });
 }
 
+/**
+ * Better Auth's document without DPoP: /api/mcp takes bearer tokens only, and the token endpoint
+ * refuses DPoP proofs (src/lib/auth.ts), so no client is invited to bind its tokens.
+ */
+async function withoutDpop(res: Response): Promise<Response> {
+  if (!res.ok) return res;
+  const doc = (await res.json()) as Record<string, unknown>;
+  delete doc.dpop_signing_alg_values_supported;
+  return Response.json(doc, { status: res.status, headers: res.headers });
+}
+
 export async function serveAuthServerMetadata(req: Request) {
   atRequestTime(req);
-  return oauthProviderAuthServerMetadata(getAuth(), { headers: PUBLIC })(req);
+  return withoutDpop(await oauthProviderAuthServerMetadata(getAuth(), { headers: PUBLIC })(req));
 }
 
 export async function serveOpenIdConfiguration(req: Request) {
   atRequestTime(req);
-  return oauthProviderOpenIdConfigMetadata(getAuth(), { headers: PUBLIC })(req);
+  return withoutDpop(await oauthProviderOpenIdConfigMetadata(getAuth(), { headers: PUBLIC })(req));
 }
