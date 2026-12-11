@@ -1,0 +1,14 @@
+{
+  "name": "nexus",
+  "owner": { "name": "SyahrulApr86" },
+  "metadata": {
+    "description": "Claude Code plugins for Nexus, a markdown notes vault."
+  },
+  "plugins": [
+    {
+      "name": "nexus",
+      "source": "./plugins/nexus",
+      "description": "Read, search and write your Nexus vault from Claude through its MCP server."
+    }
+  ]
+}

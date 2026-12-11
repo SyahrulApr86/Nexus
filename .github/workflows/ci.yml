@@ -6,9 +6,13 @@ on:
   push:
     paths-ignore:
       - "apps/mobile/**"
+      - "plugins/**"
+      - ".claude-plugin/**"
   pull_request:
     paths-ignore:
       - "apps/mobile/**"
+      - "plugins/**"
+      - ".claude-plugin/**"
 
 # Read-only token: no job here writes to the repository.
 permissions:

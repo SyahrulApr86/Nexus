@@ -1,0 +1,24 @@
+{
+  "name": "nexus",
+  "version": "0.1.0",
+  "description": "Read, search and write your Nexus vault from Claude: notes, folders, tags, backlinks and vault queries, through the Nexus MCP server.",
+  "author": { "name": "SyahrulApr86" },
+  "homepage": "https://github.com/SyahrulApr86/Nexus",
+  "repository": "https://github.com/SyahrulApr86/Nexus",
+  "keywords": ["notes", "markdown", "mcp", "obsidian"],
+  "userConfig": {
+    "server_url": {
+      "type": "string",
+      "title": "Nexus server",
+      "description": "Address of your Nexus server, without a trailing slash.",
+      "default": "https://nexus.syahrulapriansyah.com"
+    },
+    "api_token": {
+      "type": "string",
+      "title": "API token",
+      "description": "Create one in Nexus under Settings, AI assistants. Read-only or read and write.",
+      "required": true,
+      "sensitive": true
+    }
+  }
+}
