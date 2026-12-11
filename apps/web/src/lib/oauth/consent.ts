@@ -85,6 +85,6 @@ export async function answerConsent(userId: string, headers: Headers, input: Con
   }
   // After Better Auth issued the code and before the browser can deliver it: by the time the
   // client trades the code for tokens, the grant they act under exists.
-  if (grant) await saveGrant(userId, clientId, grant.vaultId, grant.scope);
+  if (grant) await saveGrant(userId, clientId, grant.vaultId, grant.scope, query.get("redirect_uri"));
   return { url: safeNext(result.url) };
 }

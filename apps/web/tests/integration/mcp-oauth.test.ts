@@ -169,6 +169,13 @@ describeDb("OAuth for the MCP endpoint", () => {
     }
   });
 
+  it("never hands a session a JWT signed with the token key (the JWT plugin's /token is off)", async () => {
+    const res = await auth("/token", { headers: { cookie } });
+    expect(res.status).toBe(404);
+    const session = await auth("/get-session", { headers: { cookie } });
+    expect(session.headers.get("set-auth-jwt")).toBeNull();
+  });
+
   it("serves authorization server metadata with registration, PKCE S256 and only known scopes", async () => {
     for (const mod of [
       await import("@/app/.well-known/oauth-authorization-server/route"),

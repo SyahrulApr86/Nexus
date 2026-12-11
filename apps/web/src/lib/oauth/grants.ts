@@ -30,15 +30,25 @@ import { OAUTH_LIMITS } from "./config";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Records (or replaces) what `userId` chose for `clientId`. The caller has checked the vault is theirs. */
-export async function saveGrant(userId: string, clientId: string, vaultId: string, scope: ApiTokenScope) {
+/**
+ * Records (or replaces) what `userId` chose for `clientId`, answered to `redirectUri`. The caller
+ * has checked the vault is theirs.
+ */
+export async function saveGrant(
+  userId: string,
+  clientId: string,
+  vaultId: string,
+  scope: ApiTokenScope,
+  redirectUri: string | null,
+) {
   const now = new Date();
+  const host = redirectHost(redirectUri);
   await db
     .insert(oauthVaultGrant)
-    .values({ userId, clientId, vaultId, scope, grantedAt: now })
+    .values({ userId, clientId, vaultId, scope, redirectHost: host, grantedAt: now })
     .onConflictDoUpdate({
       target: [oauthVaultGrant.userId, oauthVaultGrant.clientId],
-      set: { vaultId, scope, grantedAt: now },
+      set: { vaultId, scope, redirectHost: host, grantedAt: now },
     });
 }
 
@@ -48,7 +58,7 @@ export async function listGrants(userId: string) {
     .select({
       id: oauthVaultGrant.id,
       clientName: oauthClient.name,
-      redirectUris: oauthClient.redirectUris,
+      redirectHost: oauthVaultGrant.redirectHost,
       vaultId: oauthVaultGrant.vaultId,
       vaultName: vault.name,
       scope: oauthVaultGrant.scope,
@@ -61,8 +71,8 @@ export async function listGrants(userId: string) {
     .innerJoin(vault, eq(vault.id, oauthVaultGrant.vaultId))
     .where(eq(oauthVaultGrant.userId, userId))
     .orderBy(desc(oauthVaultGrant.grantedAt));
-  // The registrant chose the name; the redirect host is what identifies where tokens went.
-  return rows.map(({ redirectUris, ...r }) => ({ ...r, redirectHost: redirectHost(redirectUris?.[0]) }));
+  // The registrant chose the name; the redirect host is what identifies where the code went.
+  return rows;
 }
 
 /** The host of a redirect URI, for display; null when it does not parse. */

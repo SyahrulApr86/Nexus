@@ -1,5 +1,5 @@
 {
-  "id": "720a1b55-522a-4039-b793-074c50c5f4c3",
+  "id": "796eee24-901b-4e5c-9a98-6c386d873651",
   "prevId": "d2813eee-20bb-4a9e-b631-0122f32113c4",
   "version": "7",
   "dialect": "postgresql",
@@ -2889,6 +2889,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "redirect_host": {
+          "name": "redirect_host",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

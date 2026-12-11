@@ -805,6 +805,8 @@ export const oauthVaultGrant = pgTable(
       .notNull()
       .references(() => vault.id, { onDelete: "cascade" }),
     scope: text("scope", { enum: apiTokenScopes }).notNull(),
+    /** Host of the redirect URI the consent answered to: a client may register several. */
+    redirectHost: text("redirect_host"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     grantedAt: timestamp("granted_at").defaultNow().notNull(),
     lastUsedAt: timestamp("last_used_at"),

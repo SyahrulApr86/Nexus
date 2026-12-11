@@ -139,6 +139,7 @@ CREATE TABLE "oauth_vault_grant" (
 	"client_id" text NOT NULL,
 	"vault_id" uuid NOT NULL,
 	"scope" text NOT NULL,
+	"redirect_host" text,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"granted_at" timestamp DEFAULT now() NOT NULL,
 	"last_used_at" timestamp,
