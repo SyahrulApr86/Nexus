@@ -1,9 +1,16 @@
 import "server-only";
+import { mcp } from "@better-auth/mcp";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
+import { jwt } from "better-auth/plugins";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
+import { OAUTH_LIMITS, OAUTH_PATHS, OAUTH_SCOPES, filterScopes, mcpResource } from "@/lib/oauth/config";
+import { admitRegistration } from "@/lib/oauth/grants";
+import { checkRegistration } from "@/lib/oauth/registration";
+import { HttpError } from "@/lib/session";
 
 /** Self-registration is off unless NEXUS_ALLOW_SIGNUP=true (turn it on to create the owner account). */
 export function signupAllowed() {
@@ -107,20 +114,116 @@ export function authOptions() {
   };
 }
 
+/*
+ * OAuth 2.1 for the MCP endpoint (feat/mcp-oauth). The app is the authorization server for one
+ * resource, /api/mcp, so an MCP client (Claude, ChatGPT, Claude Code…) can connect with only the
+ * endpoint's URL: it discovers the server (RFC 9728, RFC 8414), registers itself (RFC 7591), sends
+ * the user to /login and the consent page, and gets a short-lived JWT access token bound to
+ * /api/mcp plus a rotating refresh token (PKCE S256 always). The consent page records the vault and
+ * access level (src/lib/oauth/grants.ts); /api/mcp checks both on every request.
+ *
+ * The JWT plugin holds the signing keys and serves /api/auth/jwks. Its /token route is off and its
+ * set-auth-jwt header is never sent: a session JWT signed with the same key must not exist.
+ */
+export function oauthPlugins() {
+  return [
+    jwt({ disableSettingJwtHeader: true }),
+    mcp({
+      loginPage: OAUTH_PATHS.login,
+      consentPage: OAUTH_PATHS.consent,
+      resource: mcpResource(),
+      scopes: [...OAUTH_SCOPES],
+      // Open registration: MCP clients register before anyone signs in. Limits in onOAuthRequest.
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+      // A client on the user's machine registers an http://localhost callback: register it as native.
+      clientRegistrationDefaultApplicationType: "infer",
+      accessTokenExpiresIn: OAUTH_LIMITS.accessTokenSeconds,
+      refreshTokenExpiresIn: OAUTH_LIMITS.refreshTokenSeconds,
+      // Nobody manages clients or resources through the API: they register themselves, and a user
+      // disconnects one from Settings (src/lib/oauth/grants.ts).
+      clientPrivileges: () => false,
+      resourcePrivileges: () => false,
+      rateLimit: { register: { window: 60 * 60, max: OAUTH_LIMITS.registrationsPerHourPerIp } },
+    }),
+  ];
+}
+
+/**
+ * Runs before every Better Auth endpoint; acts on three OAuth ones.
+ * - /oauth2/register: the registration limits (src/lib/oauth/registration.ts), then the hourly cap.
+ * - /oauth2/authorize: unknown scopes are dropped rather than refused, and every authorization
+ *   shows the consent page (prompt=consent) unless the client asked for no interaction at all: the
+ *   vault and access level are chosen there, so they are always fresh and always the user's choice.
+ * - /oauth2/token: unknown scopes dropped from a refresh request.
+ * The query and body objects are the endpoint's own, so they are changed in place.
+ */
+export const onOAuthRequest = createAuthMiddleware(async (ctx) => {
+  if (ctx.path === "/oauth2/register") {
+    const check = checkRegistration(ctx.body);
+    if (!check.ok) throw new APIError("BAD_REQUEST", { error: "invalid_client_metadata", error_description: check.description });
+    try {
+      await admitRegistration();
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 429)
+        throw new APIError("TOO_MANY_REQUESTS", { error: "temporarily_unavailable", error_description: e.message });
+      throw e;
+    }
+    const body = ctx.body as Record<string, unknown>;
+    const scope = filterScopes(body.scope);
+    if (scope) body.scope = scope;
+    else delete body.scope;
+    return;
+  }
+  if (ctx.path === "/oauth2/authorize") {
+    const query = ctx.query as Record<string, unknown> | undefined;
+    if (!query) return;
+    if (query.scope !== undefined) {
+      const scope = filterScopes(query.scope);
+      if (scope) query.scope = scope;
+      else delete query.scope;
+    }
+    // The client's own request only: Better Auth re-runs this endpoint internally after sign-in and
+    // after consent, and those runs must go on to the code.
+    const external = ctx.request ? new URL(ctx.request.url).pathname.endsWith("/oauth2/authorize") : false;
+    if (external && query.prompt === undefined) query.prompt = "consent";
+    return;
+  }
+  if (ctx.path === "/oauth2/token") {
+    const body = ctx.body as Record<string, unknown> | undefined;
+    if (body?.grant_type === "refresh_token" && body.scope !== undefined) {
+      const scope = filterScopes(body.scope);
+      if (scope) body.scope = scope;
+      else delete body.scope;
+    }
+  }
+});
+
+/** The Better Auth models in src/db/schema.ts, keyed by model name. */
+const authSchema = {
+  user: schema.user,
+  session: schema.session,
+  account: schema.account,
+  verification: schema.verification,
+  jwks: schema.jwks,
+  oauthClient: schema.oauthClient,
+  oauthResource: schema.oauthResource,
+  oauthClientResource: schema.oauthClientResource,
+  oauthRefreshToken: schema.oauthRefreshToken,
+  oauthAccessToken: schema.oauthAccessToken,
+  oauthConsent: schema.oauthConsent,
+  oauthClientAssertion: schema.oauthClientAssertion,
+};
+
 function create() {
   assertSecureBaseUrl();
   return betterAuth({
-    database: drizzleAdapter(getDb(), {
-      provider: "pg",
-      schema: {
-        user: schema.user,
-        session: schema.session,
-        account: schema.account,
-        verification: schema.verification,
-      },
-    }),
+    database: drizzleAdapter(getDb(), { provider: "pg", schema: authSchema }),
     ...authOptions(),
-    plugins: [nativeAppOrigin(), nextCookies()], // nextCookies must stay last
+    // The JWT plugin's session-token route: see oauthPlugins.
+    disabledPaths: ["/token"],
+    hooks: { before: onOAuthRequest },
+    plugins: [nativeAppOrigin(), ...oauthPlugins(), nextCookies()], // nextCookies must stay last
   });
 }
 

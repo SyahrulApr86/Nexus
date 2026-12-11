@@ -93,10 +93,12 @@ describe("bearerCredential", () => {
 });
 
 describe("unauthorized", () => {
-  it("answers 401 with a Bearer challenge; invalid_token only when a token was sent", async () => {
+  it("answers 401 with a Bearer challenge naming the OAuth metadata; invalid_token only when a token was sent", async () => {
     const missing = unauthorized("missing");
     expect(missing.status).toBe(401);
-    expect(missing.headers.get("www-authenticate")).toBe('Bearer realm="nexus"');
+    expect(missing.headers.get("www-authenticate")).toMatch(
+      /^Bearer realm="nexus", resource_metadata="https?:\/\/[^"]+\/\.well-known\/oauth-protected-resource"$/,
+    );
     const invalid = unauthorized("invalid");
     expect(invalid.headers.get("www-authenticate")).toContain('error="invalid_token"');
     expect(await invalid.json()).toMatchObject({ jsonrpc: "2.0", id: null });

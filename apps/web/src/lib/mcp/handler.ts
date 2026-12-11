@@ -13,8 +13,9 @@ import { buildServer } from "./server";
  * 1. Origin: a browser page on another site is refused (DNS-rebinding and CSRF defence; MCP clients
  *    send no Origin). No CORS headers are ever sent.
  * 2. Rate limit on failed authentications per client address.
- * 3. Bearer token (src/lib/bearer.ts): 401 with WWW-Authenticate otherwise. Cookies are ignored.
- * 4. Rate limit per token.
+ * 3. Bearer token (src/lib/bearer.ts): a personal `nxs_` token or an OAuth access token; 401 with a
+ *    WWW-Authenticate challenge naming the OAuth metadata otherwise. Cookies are ignored.
+ * 4. Rate limit per token (per grant for OAuth).
  * 5. Body: JSON only, at most MCP_LIMITS.bodyBytes, read here so the SDK never reads an unbounded body.
  * 6. The SDK serves the JSON-RPC exchange with a server built for this token's vault and scope.
  */
