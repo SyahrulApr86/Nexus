@@ -19,6 +19,20 @@ export type ApiTokenInfo = {
   expiresAt: string | null;
 };
 
+/** An app connected through OAuth (sign-in and consent), never a secret. */
+export type ConnectedApp = {
+  id: string;
+  /** The name the app registered with: its own choice, so shown with its redirect host. */
+  clientName: string | null;
+  redirectHost: string | null;
+  vaultId: string;
+  vaultName: string;
+  scope: TokenScope;
+  createdAt: string;
+  grantedAt: string;
+  lastUsedAt: string | null;
+};
+
 /** The creation answer: the only time the token itself is ever sent. */
 export type CreatedToken = Omit<ApiTokenInfo, "vaultName"> & { token: string };
 
@@ -63,6 +77,8 @@ export const tokensApi = {
     call<CreatedToken>("/api/tokens", { method: "POST", body: JSON.stringify(body) }),
   revoke: (id: string) => call<{ ok: true }>(`/api/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
   vaults: () => call<{ id: string; name: string; isDefault: boolean }[]>("/api/vaults"),
+  connectedApps: () => call<ConnectedApp[]>("/api/oauth/grants"),
+  disconnect: (id: string) => call<{ ok: true }>(`/api/oauth/grants/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
 /** The MCP endpoint as clients reach it: this page's own origin. */
