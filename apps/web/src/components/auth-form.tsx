@@ -55,6 +55,13 @@ export function describeAuthError(err: AuthError, isSignup: boolean): Outcome {
 const noSubscribe = () => () => {};
 const readCreated = () => new URLSearchParams(window.location.search).get("created") === "1";
 const serverCreated = () => false;
+/** Sent here by an app's OAuth request (src/lib/auth.ts): the query is signed and names the app. */
+const readConnecting = () => {
+  const q = new URLSearchParams(window.location.search);
+  return q.has("sig") && q.has("client_id");
+};
+/** Shown on the sign-in page when an app (an MCP client) is connecting to the vault. */
+export const CONNECTING = "An app is asking to connect to your vault. Sign in to choose what it may reach.";
 
 function validate(email: string, password: string, isSignup: boolean): FieldErrors {
   const errors: FieldErrors = {};
@@ -74,6 +81,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const isSignup = mode === "signup";
   const noticeId = `${errorId}-notice`;
   const created = useSyncExternalStore(noSubscribe, readCreated, serverCreated) && !isSignup;
+  const connecting = useSyncExternalStore(noSubscribe, readConnecting, serverCreated) && !isSignup;
   const emailRef = useRef<HTMLInputElement>(null);
 
   // Arriving from sign-up: start on the email field, which also reads the notice (aria-describedby).
@@ -138,6 +146,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     }
     // Stay busy until the next page replaces this one. Sign-up returns no session (token null), and the
     // same answer for a new and a registered email, so it always continues on the sign-in page.
+    // An app's OAuth request continues to the consent page instead: the auth client navigates there.
+    if (res.data && "redirect" in res.data && res.data.redirect) return;
     if (isSignup && !res.data?.token) {
       router.push(SIGNUP_DONE_URL);
       return;
@@ -183,6 +193,11 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             {created && (
               <p id={noticeId} role="status" className="au-notice">
                 {SIGNUP_DONE}
+              </p>
+            )}
+            {connecting && !created && (
+              <p role="status" className="au-notice">
+                {CONNECTING}
               </p>
             )}
             <div className="au-fields">

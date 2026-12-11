@@ -103,7 +103,8 @@ export async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> 
   }
 }
 
-const READ_ONLY = "This token is read-only. Ask the vault owner for a token with the write scope to change notes.";
+const READ_ONLY =
+  "This connection is read-only. To change notes, the vault owner can make a token with write access, or connect the app again and choose Read and write.";
 
 /** Refuses markdown tools on a .canvas note: a canvas is JSON, edited in the app's canvas view. */
 function assertMarkdown(path: string) {

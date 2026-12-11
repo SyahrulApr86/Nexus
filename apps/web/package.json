@@ -21,6 +21,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",
+    "@better-auth/mcp": "1.7.21",
+    "@better-auth/oauth-provider": "1.7.21",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",

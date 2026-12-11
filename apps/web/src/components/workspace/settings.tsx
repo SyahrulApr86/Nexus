@@ -104,7 +104,7 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   { id: "files", label: "Files and links", description: "Where attachments go and what the file explorer lists." },
   { id: "vault", label: "Import and export", description: "Bring notes in, take them all out. Everything stays plain markdown." },
   { id: "ai", label: "AI chat", description: "Chat with your notes in the right sidebar, using your own API key." },
-  { id: "integrations", label: "AI assistants", description: "Let Claude and other MCP clients read and write this vault with a token." },
+  { id: "integrations", label: "AI assistants", description: "Let Claude and other MCP clients read and write a vault, by signing in or with a token." },
   { id: "account", label: "Account", description: "Who is signed in on this device." },
   { id: "hotkeys", label: "Hotkeys", description: "Every shortcut in the workspace." },
 ];

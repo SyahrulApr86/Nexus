@@ -36,4 +36,13 @@ const migrate = spawnSync(process.execPath, ["scripts/migrate.mjs"], {
   stdio: "inherit",
   env: { ...process.env, DATABASE_URL: url },
 });
-process.exit(migrate.status ?? 1);
+if (migrate.status !== 0) process.exit(migrate.status ?? 1);
+
+// OAuth signing keys are encrypted with the run's own secret (a new one each run): a key from an
+// earlier run cannot be opened, so the app makes a fresh one.
+const db = postgres(url, { max: 1, onnotice: () => {} });
+try {
+  await db`delete from jwks`;
+} finally {
+  await db.end();
+}

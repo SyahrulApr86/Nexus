@@ -1,0 +1,145 @@
+/*
+ * The OAuth consent page (./page.tsx): the sign-in pages' frame (auth.css) with a smaller title, the
+ * request's facts as a ruled list, and the two choices as radio rows on the panel. Tokens in
+ * src/components/landing/tokens.css.
+ */
+
+@media (min-width: 960px) {
+  .oc-main .au-intro {
+    grid-column: 1 / 7;
+  }
+  .oc-main .au-panel {
+    grid-column: 7 / 13;
+  }
+}
+
+.oc-title {
+  max-width: 16ch;
+  font-size: clamp(36px, 4.8vw, 64px);
+  font-weight: 500;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.oc-app {
+  color: var(--lp-blue-ink);
+}
+
+.oc-facts {
+  display: grid;
+  max-width: 44ch;
+  margin-top: 32px;
+  border-top: 1px solid var(--lp-hairline); /* taste-skill-ignore: owner-approved hairline structure (DESIGN/ reference) */
+}
+.oc-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--lp-hairline); /* taste-skill-ignore: owner-approved hairline structure (DESIGN/ reference) */
+  font-size: 16px;
+}
+.oc-facts dt {
+  color: var(--lp-slate);
+}
+.oc-facts dd {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.oc-trust {
+  max-width: 44ch;
+  margin-top: 20px;
+  color: var(--lp-slate);
+  font-size: 15px;
+}
+.oc-trust strong {
+  color: var(--lp-ink);
+  font-weight: 600;
+}
+
+.oc-panel {
+  display: grid;
+  gap: 28px;
+}
+.oc-group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.oc-group legend {
+  padding: 0;
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.oc-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 48px;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--lp-edge); /* taste-skill-ignore: control edge, WCAG 1.4.11 */
+  border-radius: var(--lp-r);
+  background: var(--lp-canvas);
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--lp-ease),
+    background-color 160ms var(--lp-ease);
+}
+.oc-option:hover {
+  border-color: var(--lp-slate);
+}
+.oc-option:has(input:checked) {
+  border-color: var(--lp-blue);
+  background: var(--lp-blue-soft);
+}
+.oc-option input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--lp-blue);
+}
+.oc-option-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.oc-option-label {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.oc-option-detail {
+  color: var(--lp-slate);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.oc-actions {
+  display: grid;
+  gap: 12px;
+}
+@media (min-width: 480px) {
+  .oc-actions {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+.oc-actions .lp-btn {
+  min-height: 48px;
+}
+.oc-note {
+  color: var(--lp-slate);
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-option {
+    transition: none;
+  }
+}

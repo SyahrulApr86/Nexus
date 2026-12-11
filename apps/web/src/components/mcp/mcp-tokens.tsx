@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { Copy } from "lucide-react";
 import { getActiveVault } from "@/components/workspace/api";
 import { Bar } from "@/components/workspace/ui";
+import { ConnectedApps } from "./connected-apps";
 import {
   TokensError,
   claudeCodeSnippet,
@@ -17,9 +18,12 @@ import {
 import "./mcp.css";
 
 /*
- * Settings section: personal API tokens for AI assistants (MCP clients). A token is bound to one
- * vault and is shown once, right after it is made, with ready-to-copy client setups; the list below
- * shows live tokens (never their secret) with Revoke, confirmed in place.
+ * Settings section: AI assistants (MCP clients). Two ways in: an app that supports sign-in (Claude's
+ * custom connectors) needs only the endpoint, and the user picks the vault on the consent page; the
+ * apps connected that way are listed under Connected apps (./connected-apps.tsx). Otherwise a
+ * personal API token, bound to one vault and shown once, right after it is made, with
+ * ready-to-copy client setups; the token list shows live tokens (never their secret) with Revoke,
+ * confirmed in place.
  */
 
 const EXPIRY = [
@@ -220,8 +224,29 @@ export function McpTokensSection() {
         AI assistants (MCP)
       </h3>
       <p className="mt-1 max-w-prose text-[13px] leading-5 text-muted">
-        Let Claude and other MCP clients search, read and write the notes of one vault. A token works like a password for
-        that vault: keep it private, and revoke it when you stop using it. Notes can never be deleted through MCP.
+        Let Claude and other MCP clients search, read and write the notes of one vault. Notes can never be deleted through
+        MCP.
+      </p>
+
+      {/* Sign-in (OAuth) */}
+      <h4 className="mt-4 text-[13px] font-medium text-muted">Connect by signing in</h4>
+      <p className="mt-0.5 max-w-prose text-[12px] leading-4 text-muted">
+        In Claude, add a custom connector with this URL. You sign in here and choose the vault and what the app may do; no
+        token to copy.
+      </p>
+      <Snippet
+        id={`${id}-url`}
+        title="Connector URL"
+        hint="Claude: Settings, Connectors, Add custom connector. Works on claude.ai, the desktop app and the phone app."
+        code={origin ? mcpEndpoint(origin) : "/api/mcp"}
+        onStatus={setStatus}
+      />
+      <ConnectedApps />
+
+      <h4 className="mt-6 text-[13px] font-medium text-fg">Personal tokens</h4>
+      <p className="mt-0.5 max-w-prose text-[12px] leading-4 text-muted">
+        For clients that cannot sign in, such as scripts. A token works like a password for one vault: keep it private, and
+        revoke it when you stop using it.
       </p>
 
       {/* Create */}

@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { apiToken, note, user, vault } from "@/db/schema";
 import { createToken } from "@/lib/api-tokens";
 import { createNote } from "@/lib/notes";
+import { publicOrigin } from "@/lib/public-origin";
 import { MCP_LIMITS } from "@/lib/mcp/format";
 import * as route from "@/app/api/mcp/route";
 import { describeDb, linksOf, tagsOf } from "./fixtures";
@@ -103,12 +104,13 @@ describeDb("MCP endpoint", () => {
 
   /* ------------------------------ auth ------------------------------ */
 
-  it("answers 401 with a Bearer challenge without a token, with a cookie only, or with another scheme", async () => {
+  it("answers 401 with a Bearer challenge naming the OAuth metadata without a token, with a cookie only, or with another scheme", async () => {
     const cases: Record<string, string>[] = [{}, { cookie: "better-auth.session_token=abc.def" }, { authorization: `Basic ${write}` }];
+    const metadata = `${publicOrigin().origin}/.well-known/oauth-protected-resource`;
     for (const headers of cases) {
       const r = await raw(headers);
       expect(r.status).toBe(401);
-      expect(r.headers.get("www-authenticate")).toBe('Bearer realm="nexus"');
+      expect(r.headers.get("www-authenticate")).toBe(`Bearer realm="nexus", resource_metadata="${metadata}"`);
     }
   });
 
