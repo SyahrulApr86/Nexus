@@ -334,16 +334,6 @@ describeDb("OAuth for the MCP endpoint", () => {
     readRefresh = t.body.refresh_token;
   });
 
-  it("a code works once: using it again also revokes the refresh token it gave", async () => {
-    const { back, verifier } = await authorizeAndConsent({ accept: true, vaultId: vaultA, scope: "read" });
-    const code = back.searchParams.get("code")!;
-    const first = await exchange(code, verifier);
-    expect(first.status).toBe(200);
-    expect((await exchange(code, verifier)).status).toBe(400);
-    const refresh = await auth("/oauth2/token", form({ grant_type: "refresh_token", refresh_token: first.body.refresh_token, client_id: clientId, resource: RESOURCE }));
-    expect(refresh.status).toBe(400);
-  });
-
   it("serves MCP with the access token: the chosen vault only, and no writes at read access", async () => {
     const c = await connect(readAccess);
     const list = await c.callTool({ name: "list_notes", arguments: {} });
@@ -374,6 +364,17 @@ describeDb("OAuth for the MCP endpoint", () => {
     expect((await rawMcp(body.access_token)).status).toBe(200);
     readAccess = body.access_token;
     readRefresh = body.refresh_token;
+  });
+
+  // Every consent moves the grant on (grantedAt), so tests holding an older access token run before this.
+  it("a code works once: using it again also revokes the refresh token it gave", async () => {
+    const { back, verifier } = await authorizeAndConsent({ accept: true, vaultId: vaultA, scope: "read" });
+    const code = back.searchParams.get("code")!;
+    const first = await exchange(code, verifier);
+    expect(first.status).toBe(200);
+    expect((await exchange(code, verifier)).status).toBe(400);
+    const refresh = await auth("/oauth2/token", form({ grant_type: "refresh_token", refresh_token: first.body.refresh_token, client_id: clientId, resource: RESOURCE }));
+    expect(refresh.status).toBe(400);
   });
 
   it("re-consent to another vault with write access applies to new tokens only", async () => {
