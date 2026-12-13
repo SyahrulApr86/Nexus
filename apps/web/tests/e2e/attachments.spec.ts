@@ -38,3 +38,36 @@ test("paste an image into a note: it uploads, embeds and renders", async ({ page
   await pressUntilVisible(page, "ControlOrMeta+E", pane.getByRole("button", { name: "Switch to editing view" }));
   await loaded(pane.locator(`img[alt]`).filter({ visible: true }).first());
 });
+
+test("an image from another site shows through the server, and one that cannot be loaded becomes a link", async ({ page, api }) => {
+  const good = "https://images.example/cover.png";
+  const bad = "http://127.0.0.1/private.png"; // the server refuses it: the real failure path
+  await api.createNote("Covers", `Intro\n\n![Cover](${good})\n\n![Broken](${bad})\n\nEnd\n`);
+  const outside: string[] = [];
+  page.on("request", (r) => {
+    if (/images\.example$|^127\.0\.0\.1$/.test(new URL(r.url()).host)) outside.push(r.url());
+  });
+  await page.route(
+    (u) => u.pathname === "/api/images/remote" && u.searchParams.get("url") === good,
+    (route) => route.fulfill({ contentType: "image/png", body: Buffer.from(PNG, "base64") }),
+  );
+  await openVault(page);
+  await openNote(page, "Covers");
+
+  const pane = page.getByRole("tabpanel", { name: "Covers" });
+  const preview = pane.locator("img.cm-att-image");
+  await expect.poll(() => preview.first().evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(48);
+  // The failed one is back to its source.
+  await expect(preview).toHaveCount(1);
+  await expect(pane.locator(".cm-content")).toContainText(`(${bad})`);
+
+  await focusEditorEnd(page, "Covers");
+  await pressUntilVisible(page, "ControlOrMeta+E", pane.getByRole("button", { name: "Switch to editing view" }));
+  const reading = pane.locator("article.reading");
+  const cover = reading.getByRole("button", { name: "View Cover full size" });
+  await expect(cover).toBeVisible();
+  await expect(reading.getByRole("link", { name: "Broken" })).toHaveAttribute("href", bad);
+  await cover.click();
+  await expect(page.getByRole("dialog", { name: "Image: Cover" })).toBeVisible();
+  expect(outside).toEqual([]);
+});

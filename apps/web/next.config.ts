@@ -30,8 +30,9 @@ const dev = process.env.NODE_ENV !== "production";
  *
  * Images and media are same-origin too (attachments come from /api/attachments/file); `data:` and
  * `blob:` cover the app's own generated images. Remote images are deliberately not allowed: a note
- * could otherwise make every reader's browser call a third party (tracking pixels, IP leaks), so
- * the reading view renders `![](https://…)` as a link instead (src/lib/markdown/attachments.ts).
+ * could otherwise make every reader's browser call a third party (IP leaks). The workspace shows
+ * `![](https://…)` through the server instead (/api/images/remote, src/lib/attachments/remote-images.ts);
+ * share pages and the assistant chat render it as a link.
  */
 /**
  * collab-editor: the live collaboration socket (collab/README.md). Behind the same origin (/collab
@@ -102,10 +103,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders() },
-      // Vault data must never sit in a shared or back/forward cache. Attachment files set their own
-      // private Cache-Control (immutable per content version), so they are left out here.
+      // Vault data must never sit in a shared or back/forward cache. Attachment files (immutable per
+      // content version) and remote images set their own private Cache-Control, so they are left out here.
       {
-        source: "/api/:path((?!attachments/file$).*)",
+        source: "/api/:path((?!attachments/file$|images/remote$).*)",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
       // Last match wins: the live event stream also needs no-transform, or Next's gzip (and a CDN)
@@ -113,6 +114,7 @@ const nextConfig: NextConfig = {
       { source: "/api/vault/events", headers: [{ key: "Cache-Control", value: "private, no-cache, no-store, no-transform" }] },
       // Last match wins: attachment files get the sandbox policy instead of the page policy.
       { source: "/api/attachments/file", headers: [{ key: "Content-Security-Policy", value: ATTACHMENT_CSP }] },
+      { source: "/api/images/remote", headers: [{ key: "Content-Security-Policy", value: ATTACHMENT_CSP }] },
       // Files served from a public share link: same sandbox, and never leak the share URL as a referrer.
       {
         source: "/s/:token/a/:hash",

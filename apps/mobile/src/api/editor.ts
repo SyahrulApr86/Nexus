@@ -1,4 +1,5 @@
 import { fetch as streamingFetch } from "expo/fetch";
+import { remoteImageUrl } from "@nexus/editor/markdown/remote-images";
 import { VAULT_HEADER } from "@/api/types";
 import type { EditorAttachment, QueryReply } from "@/editor/bridge";
 import { MAX_INLINE_ATTACHMENT_BYTES } from "@/editor/bridge";
@@ -62,12 +63,19 @@ export async function listAttachments(config: EditorApiConfig): Promise<EditorAt
 }
 
 /** An attachment as a data: URL for the editor, or null when it is missing, too large or unreachable. */
-export async function attachmentData(config: EditorApiConfig, path: string, sha256?: string): Promise<string | null> {
+export function attachmentData(config: EditorApiConfig, path: string, sha256?: string): Promise<string | null> {
+  const v = sha256 ? `&v=${sha256.slice(0, 16)}` : "";
+  return fileData(config, `/api/attachments/file?path=${encodeURIComponent(path)}${v}`);
+}
+
+/** An image from another site as a data: URL, downloaded by the server; null when it cannot be shown. */
+export function remoteImageData(config: EditorApiConfig, href: string): Promise<string | null> {
+  return fileData(config, remoteImageUrl(href));
+}
+
+async function fileData(config: EditorApiConfig, path: string): Promise<string | null> {
   try {
-    const v = sha256 ? `&v=${sha256.slice(0, 16)}` : "";
-    const res = await streamingFetch(`${config.baseUrl}/api/attachments/file?path=${encodeURIComponent(path)}${v}`, {
-      headers: await headers(config),
-    });
+    const res = await streamingFetch(`${config.baseUrl}${path}`, { headers: await headers(config) });
     if (!res.ok) return null;
     const size = Number(res.headers.get("content-length") ?? "0");
     if (size > MAX_INLINE_ATTACHMENT_BYTES) return null;

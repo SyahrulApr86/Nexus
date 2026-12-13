@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { attachmentPathProblem, normalizeAttachmentPath, numberedPath } from "@/lib/attachments/path";
 import { checkFile, extensionOf, servedInline, sniffType } from "@/lib/attachments/sniff";
 import { attachmentUrl, createAttachmentLookup } from "@/lib/markdown/attachments";
+import { withRemoteImages } from "@nexus/editor/markdown/remote-images";
 import { renderMarkdown } from "@/lib/markdown/render";
 
 const bytes = (...parts: (string | number[])[]) => {
@@ -200,6 +201,26 @@ describe("renderMarkdown with attachments", () => {
     expect(html).not.toContain("<img");
     expect(html).toContain('<a href="https://tracker.example/p.gif" class="external-image">pixel</a>');
     expect(html).toContain('<a href="http://x.example/i.png" class="external-image">http://x.example/i.png</a>');
+  });
+
+  it("shows remote images through the server when the lookup resolves them", () => {
+    const remote = withRemoteImages(lookup);
+    const via = (u: string) => `src="/api/images/remote?url=${encodeURIComponent(u)}"`;
+    const html = render("![Cover|300](https://cdn.example/a/b.jpg?x=1&y=2)", remote);
+    expect(html).toContain(via("https://cdn.example/a/b.jpg?x=1&y=2"));
+    expect(html).toContain('alt="Cover"');
+    expect(html).toContain('width="300"');
+    expect(html).toContain('data-remote-src="https://cdn.example/a/b.jpg?x=1');
+    expect(render("![](//cdn.example/x.png)", remote)).toContain(via("https://cdn.example/x.png"));
+    // A badge: the image stays inside its link.
+    expect(render("[![b](https://ci.example/b.svg)](https://ci.example)", remote)).toMatch(/<a href="https:\/\/ci\.example"><img src="\/api\/images\/remote/);
+    // Vault files still resolve as before.
+    expect(render("![[photo.png]]", remote)).toBe(render("![[photo.png]]"));
+    // Not http(s), or carrying credentials: never sent to the server.
+    for (const md of ["![](ftp://x.example/a.png)", "![](javascript:alert(1))", "![a](https://u:p@x.example/a.png)"])
+      expect(render(md, remote)).not.toContain("/api/images/remote");
+    // The lookup may decline one (the mobile app, after a failed download): a link, as without a resolver.
+    expect(render("![a](https://x.example/a.png)", withRemoteImages(lookup, () => null))).toContain('class="external-image">a</a>');
   });
 
   it("never points an image at another same-origin URL or a script URL", () => {

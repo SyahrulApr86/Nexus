@@ -11,9 +11,11 @@
  * - a PDF becomes a link card that opens it in a new tab (the CSP forbids framing, so no <iframe>);
  * - an unresolved target becomes a ghost label styled like a link to a missing note, but inert: a
  *   click must not create a note named "photo.png";
- * - a remote image (`![](https://…)`) becomes a plain link, since the CSP keeps images same-origin
- *   (next.config.ts): a note cannot make its reader's browser call a third party.
+ * - a remote image (`![](https://…)`) is shown through the server when the lookup resolves remote
+ *   images (./remote-images.ts), else it becomes a plain link: the CSP keeps images same-origin
+ *   (next.config.ts), so a note cannot make its reader's browser call a third party.
  */
+import { remoteImageHref } from "./remote-images";
 
 export type AttachmentKind = "image" | "pdf" | "audio" | "video" | "file";
 
@@ -24,8 +26,13 @@ export type AttachmentKind = "image" | "pdf" | "audio" | "video" | "file";
  */
 export type AttachmentRef = { path: string; mime: string; sha256?: string; url?: string; download?: boolean };
 
-/** Resolves a link target ("photo.png", "Assets/photo.png") to an attachment, or null. */
-export type AttachmentLookup = (target: string) => AttachmentRef | null;
+/**
+ * Resolves a link target ("photo.png", "Assets/photo.png") to an attachment, or null. `remoteImage`,
+ * when present, gives the URL that shows an image from another site (see withRemoteImages).
+ */
+export type AttachmentLookup = ((target: string) => AttachmentRef | null) & {
+  remoteImage?: (href: string) => string | null;
+};
 
 /** File names an embed treats as attachments even when they do not resolve (a missing image). */
 export const ATTACHMENT_NAME =
@@ -151,7 +158,13 @@ function media(src: string, alt: string, lookup: AttachmentLookup | undefined): 
   // Protocol-relative "//host/x.png" is remote too (rehypeReadingView then drops the href).
   const remote = /^(?:https?:)?[/\\]{2}/i.test(src);
   const { text: label, width, height } = splitSize(alt);
-  if (remote) return el("a", { href: src, className: ["external-image"] }, [text(label || src)]);
+  if (remote) {
+    const href = remoteImageHref(src);
+    const shown = href ? lookup?.remoteImage?.(href) : null;
+    // The size in the alt text is applied by rehypeReadingView, as for vault images.
+    if (shown) return el("img", { src: shown, alt, dataRemoteSrc: href });
+    return el("a", { href: src, className: ["external-image"] }, [text(label || src)]);
+  }
   const t = targetOf(src);
   if (!t) return el("img", { src, alt });
   const ref = lookup?.(t.target) ?? null;
