@@ -30,7 +30,7 @@ Antarmuka berbahasa Inggris dengan tata letak Obsidian: ribbon, file explorer da
 - Diagram Mermaid di blok ```` ```mermaid ```` (dimuat hanya bila dipakai, `securityLevel: strict`, warna ikut tema)
 - Embed catatan `![[Catatan]]` dan `![[Catatan#Heading]]` saat berdiri sendiri di satu baris (maksimal 2 tingkat, siklus dicegah)
 - Komentar `%%…%%` disembunyikan; footnote `[^1]` menggulir di dalam catatan
-- Lampiran: `![[foto.png]]`, `![[foto.png|300]]`, `![[foto.png|300x200]]`, `![alt](foto.png)`, `![alt](sub/nama%20file.png)` menjadi `<img loading="lazy">`; audio dan video menjadi pemutar dengan kontrol; PDF menjadi kartu link yang terbuka di tab baru. Target dicari seperti Obsidian: path persis dulu, lalu nama file dengan path terpendek. Lampiran yang tidak ada tampil sebagai label pudar seperti link catatan yang belum ada, tetapi tidak bisa diklik. Gambar eksternal `![](https://…)` sengaja dirender sebagai link, bukan `<img>` (lihat CSP di bawah).
+- Lampiran: `![[foto.png]]`, `![[foto.png|300]]`, `![[foto.png|300x200]]`, `![alt](foto.png)`, `![alt](sub/nama%20file.png)` menjadi `<img loading="lazy">`; audio dan video menjadi pemutar dengan kontrol; PDF menjadi kartu link yang terbuka di tab baru. Target dicari seperti Obsidian: path persis dulu, lalu nama file dengan path terpendek. Lampiran yang tidak ada tampil sebagai label pudar seperti link catatan yang belum ada, tetapi tidak bisa diklik. Gambar dari situs lain `![alt](https://…)` juga tampil (Live Preview, mode baca, dan app mobile), diambil lewat server, bukan oleh browser (lihat [Gambar dari situs lain](#gambar-dari-situs-lain)). Gambar yang gagal diambil jadi link.
 
 ### Hotkey
 
@@ -232,7 +232,7 @@ docker compose exec -T db sh /docker-entrypoint-initdb.d/10-app-role.sh
 docker compose --profile prod up -d --build
 ```
 
-Header keamanan diset oleh app (`next.config.ts`): `Content-Security-Policy` (tanpa nonce; `script-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob:`, `media-src 'self'`, `frame-ancestors 'none'`, `connect-src 'self'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security` (production, tanpa `includeSubDomains`), dan `Cache-Control: private, no-store` untuk `/api/*` kecuali `/api/attachments/file` (lihat [Lampiran](#lampiran)). Gambar dari domain lain sengaja tidak diizinkan: kalau boleh, sebuah catatan bisa membuat browser pembacanya menghubungi pihak ketiga (tracking pixel, bocor IP), jadi mode baca menampilkannya sebagai link. `X-Powered-By` dimatikan. Proxy tidak perlu menambah header yang sama.
+Header keamanan diset oleh app (`next.config.ts`): `Content-Security-Policy` (tanpa nonce; `script-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob:`, `media-src 'self'`, `frame-ancestors 'none'`, `connect-src 'self'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security` (production, tanpa `includeSubDomains`), dan `Cache-Control: private, no-store` untuk `/api/*` kecuali `/api/attachments/file` dan `/api/images/remote` (lihat [Lampiran](#lampiran)). Gambar dari domain lain sengaja tidak diizinkan: kalau boleh, sebuah catatan bisa membuat browser pembacanya menghubungi pihak ketiga (bocor IP), jadi app mengambilnya lewat `/api/images/remote`. `X-Powered-By` dimatikan. Proxy tidak perlu menambah header yang sama.
 
 Batas lain di app: catatan maksimal 5 MiB, path 500 karakter dan 32 tingkat folder, vault maksimal 20.000 catatan dan 500 MiB, 1.000 link dan 200 tag terindeks per catatan. Impor `.zip` dibaca sebagai stream dengan batas byte nyata (5 MiB per catatan, 200 MiB per impor, 100.000 entri, 15 detik), satu impor per vault sekaligus, 10 impor per user per jam. Ekspor di-stream per 200 catatan, satu per vault sekaligus, 20 per user per jam. Permintaan yang mengubah data dari origin lain ditolak (cek `Sec-Fetch-Site` dan `Origin`), dan body JSON wajib `Content-Type: application/json`.
 
@@ -488,6 +488,17 @@ Di file explorer, lampiran bisa di-rename (menu atau F2), dipindah lewat "Move t
 Impor `.zip` ikut membawa lampiran dengan aturan yang sama (lampiran di atas 25 MiB dilewati dan dilaporkan di `skipped`), dihitung ke batas 200 MiB per impor, dan ditulis dalam satu transaksi dengan catatan. Dry run (`?dryRun=1`) melaporkan path lampiran yang akan ditimpa di `conflicts` (dengan ekstensi) dan di `attachmentConflicts`. Ekspor menyertakan lampiran di path aslinya.
 
 Renderer tidak pernah mengakses database: pemanggil memberikan lookup (`createAttachmentLookup` dari `src/lib/markdown/attachments.ts`, diisi dari `GET /api/attachments`) sebagai argumen ketiga `renderMarkdown`.
+
+### Gambar dari situs lain
+
+`![alt](https://situs/gambar.jpg)` di catatan ditampilkan lewat `GET /api/images/remote?url=<url>`: server yang mengunduh gambarnya, jadi browser pembaca tidak pernah menghubungi situs itu dan CSP tetap `img-src 'self'`.
+
+- Hanya untuk user yang login, 300 permintaan per user per menit, 6 unduhan bersamaan per user.
+- Penjaga yang sama dengan impor dari link (SSRF, redirect, batas waktu), maksimal 10 MiB, dan hanya isi yang memang gambar (dilihat dari magic bytes). SVG tidak pernah ditampilkan inline di URL-nya sendiri.
+- Hasil disimpan di memori per user (24 jam, total 64 MiB), kegagalan 1 menit; browser menyimpan salinannya 7 hari. Gambar tidak masuk vault: kalau situs asalnya mati, gambar berubah jadi link. Untuk menyimpannya, pakai "Download as attachment".
+- Gambar yang gagal tampil sebagai link di mode baca dan sebagai teks sumber di Live Preview. Di baris kursor, gambar hanya tampil kalau sudah pernah termuat, supaya URL yang sedang diketik tidak diunduh di setiap ketikan.
+- Halaman share dan chat asisten tetap menampilkan link.
+- **Risiko yang diterima:** gambar dimuat otomatis tanpa izin per situs. Catatan yang ditulis pihak lain (misalnya AI lewat MCP yang terkena prompt injection) bisa menaruh data di URL gambar, dan data itu sampai ke situs tersebut saat catatan dibuka.
 
 ## Chat AI di aplikasi (bring your own key)
 

@@ -3,12 +3,15 @@
  * and `![alt](photo.png)` show the image itself, resolved with the same lookup as the reading
  * view. Off the caret's lines the source is replaced by the image; on them the source stays
  * editable and the image follows it, so the line does not jump while you type.
- * Remote images, other attachment kinds, code and frontmatter stay as source.
+ * Images from other sites (`![alt](https://…)`) show the same way when the lookup resolves them
+ * (../markdown/remote-images.ts); one that cannot be loaded goes back to its source.
+ * Other attachment kinds, code and frontmatter stay as source.
  */
 import { StateEffect, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
 import { attachmentUrl, kindOf, splitSize, type AttachmentLookup } from "../markdown/attachments";
+import { remoteImageHref } from "../markdown/remote-images";
 import { frontmatterEnd } from "../live-preview";
 import { baseName } from "./model";
 
@@ -16,7 +19,14 @@ import { baseName } from "./model";
 export const refreshImages = StateEffect.define<null>();
 
 const WIKI_EMBED = /!\[\[([^[\]\n]+?)\]\]/g;
-const MD_IMAGE = /!\[([^\]\n]*)\]\(\s*<?([^()\s<>]+)>?\s*\)/g;
+// The URL may hold one level of parentheses ("Foo_(bar).jpg") and be followed by a title.
+const MD_IMAGE = /!\[([^\]\n]*)\]\(\s*<?((?:[^()\s<>]|\([^()\s<>]*\))+)>?(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
+
+/** Remote images that loaded once: only these also show on the caret's line, so a URL being typed is not fetched at every key. */
+const shownRemote = new Set<string>();
+/** Remote images that failed, and when: they stay as source until the next try. */
+const failedRemote = new Map<string, number>();
+const RETRY_REMOTE_MS = 5 * 60_000;
 
 function safeDecode(s: string) {
   try {
@@ -32,13 +42,15 @@ class ImageWidget extends WidgetType {
     readonly alt: string,
     readonly width?: number,
     readonly height?: number,
+    /** The original URL of an image from another site. */
+    readonly remote?: string,
   ) {
     super();
   }
   eq(o: ImageWidget) {
-    return o.src === this.src && o.alt === this.alt && o.width === this.width && o.height === this.height;
+    return o.src === this.src && o.alt === this.alt && o.width === this.width && o.height === this.height && o.remote === this.remote;
   }
-  toDOM() {
+  toDOM(view: EditorView) {
     const img = document.createElement("img");
     img.className = "cm-att-image";
     img.src = this.src;
@@ -47,6 +59,15 @@ class ImageWidget extends WidgetType {
     img.decoding = "async";
     if (this.width) img.width = this.width;
     if (this.height) img.height = this.height;
+    const { remote } = this;
+    if (remote) {
+      img.addEventListener("load", () => shownRemote.add(remote));
+      img.addEventListener("error", () => {
+        shownRemote.delete(remote);
+        failedRemote.set(remote, Date.now());
+        if (img.isConnected) view.dispatch({ effects: refreshImages.of(null) });
+      });
+    }
     return img;
   }
   ignoreEvent() {
@@ -79,6 +100,21 @@ function resolveImage(lookup: AttachmentLookup, target: string, alt: string) {
   if (!ref || kindOf(ref.mime) !== "image") return null;
   const a = imageAlt(alt, ref.path);
   return new ImageWidget(attachmentUrl(ref), a.alt, a.width, a.height);
+}
+
+/** An image from another site, shown through the lookup's `remoteImage`. */
+function remoteImage(lookup: AttachmentLookup, target: string, alt: string, active: boolean) {
+  const href = remoteImageHref(target);
+  if (!href || !lookup.remoteImage || (active && !shownRemote.has(href))) return null;
+  const failed = failedRemote.get(href);
+  if (failed !== undefined) {
+    if (Date.now() - failed < RETRY_REMOTE_MS) return null;
+    failedRemote.delete(href);
+  }
+  const src = lookup.remoteImage(href);
+  if (!src) return null;
+  const a = imageAlt(alt, href);
+  return new ImageWidget(src, a.alt, a.width, a.height, href);
 }
 
 /**
@@ -119,7 +155,9 @@ function build(view: EditorView, lookup: AttachmentLookup): DecorationSet {
       if (w) add(from + m.index!, from + m.index! + m[0].length, w);
     }
     for (const m of text.matchAll(MD_IMAGE)) {
-      const w = resolveImage(lookup, safeDecode(m[2]), m[1]);
+      const w =
+        resolveImage(lookup, safeDecode(m[2]), m[1]) ??
+        remoteImage(lookup, m[2], m[1], active.has(doc.lineAt(from + m.index!).number));
       if (w) add(from + m.index!, from + m.index! + m[0].length, w);
     }
   }

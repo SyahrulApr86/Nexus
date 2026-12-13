@@ -2,6 +2,7 @@
 
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createAttachmentLookup, type AttachmentLookup } from "@/lib/markdown/attachments";
+import { withRemoteImages } from "@nexus/editor/markdown/remote-images";
 import { ApiError, attachmentsApi } from "../api";
 import { useWorkspaceActions, useWorkspaceSelector, type OpenTarget } from "../store";
 import {
@@ -98,7 +99,7 @@ export function AttachmentsProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh, tree]);
 
-  const lookup = useMemo(() => createAttachmentLookup(items), [items]);
+  const lookup = useMemo(() => withRemoteImages(createAttachmentLookup(items)), [items]);
 
   const upload = useCallback(
     async (file: File, folder: string): Promise<UploadResult> => {

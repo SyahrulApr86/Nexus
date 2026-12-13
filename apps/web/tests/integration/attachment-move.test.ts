@@ -22,10 +22,15 @@ import { describeDb, expectHttpError, linksOf, noteRow, useVaults } from "./fixt
 const current = { vaultId: "", userId: "" };
 vi.mock("@/lib/session", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/session")>();
-  return { ...real, requireVault: async () => ({ user: { id: current.userId }, vaultId: current.vaultId }) };
+  return {
+    ...real,
+    requireVault: async () => ({ user: { id: current.userId }, vaultId: current.vaultId }),
+    requireUser: async () => ({ id: current.userId }),
+  };
 });
 const attachmentsRoute = await import("@/app/api/attachments/route");
 const importRoute = await import("@/app/api/attachments/import-url/route");
+const remoteImageRoute = await import("@/app/api/images/remote/route");
 const foldersRoute = await import("@/app/api/folders/route");
 
 const png = (seed: number, size = 256) => {
@@ -240,6 +245,14 @@ describeDb("importing an image from a link", () => {
     expect(r.status).toBe(403);
     const bad = await importRoute.POST(json("POST", "/api/attachments/import-url", { url: "" }));
     expect(bad.status).toBe(400);
+  });
+
+  it("GET /api/images/remote refuses an internal address and a bad link", async () => {
+    const get = (q: string) => remoteImageRoute.GET(new Request(`http://localhost/api/images/remote${q}`));
+    for (const u of ["http://127.0.0.1/x.png", "http://169.254.169.254/latest/meta-data", "http://[::1]/x.png"])
+      expect((await get(`?url=${encodeURIComponent(u)}`)).status, u).toBe(403);
+    for (const q of ["", "?url=", "?url=ftp%3A%2F%2Fx.example%2Fa.png", "?url=http%3A%2F%2Fx.example%3A5432%2F"])
+      expect((await get(q)).status, q).toBe(400);
   });
 
   it("blocks the reserved ranges", () => {

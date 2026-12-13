@@ -45,6 +45,7 @@ import { renderMarkdown } from "./markdown/render";
 import { renderMath } from "./markdown/math-client";
 import { fragmentLine, type Fragment } from "./markdown/fragment-nav";
 import type { AttachmentLookup } from "./markdown/attachments";
+import { linkFailedImages } from "./markdown/remote-images";
 
 /* query-block */
 import { queryBlockPreview } from "./query/live-preview";
@@ -190,6 +191,7 @@ class CalloutWidget extends WidgetType {
     for (const a of wrap.querySelectorAll("a")) a.tabIndex = -1;
     for (const s of wrap.querySelectorAll("summary")) s.tabIndex = -1;
     void renderMath(wrap, { cancelled: false });
+    linkFailedImages(wrap);
 
     wrap.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;

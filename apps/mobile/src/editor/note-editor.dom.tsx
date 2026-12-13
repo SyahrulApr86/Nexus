@@ -15,6 +15,7 @@ import { collabSnapshot, configureCollab, setCollabHost, subscribeCollab } from 
 import { typewriter } from "@nexus/editor/focus/typewriter";
 import { livePreview } from "@nexus/editor/live-preview";
 import { createAttachmentLookup, kindOf, type AttachmentLookup, type AttachmentRef } from "@nexus/editor/markdown/attachments";
+import { linkFailedImages, withRemoteImages } from "@nexus/editor/markdown/remote-images";
 import { hydrateEmbeds } from "@nexus/editor/markdown/embeds-client";
 import { configureMath, renderMath } from "@nexus/editor/markdown/math-client";
 import { renderMermaid } from "@nexus/editor/markdown/mermaid-client";
@@ -85,6 +86,8 @@ type Props = {
   onReady: () => Promise<void>;
   /** An attachment as a data: URL, or null. */
   loadAttachment: (path: string, sha256: string | null) => Promise<string | null>;
+  /** An image from another site as a data: URL (the server downloads it), or null. */
+  loadRemoteImage: (href: string) => Promise<string | null>;
   /** An embedded note (![[Note]]) for the reading view: its id and text, or null. */
   loadNote: (target: string) => Promise<{ id: string; content: string } | null>;
   postQuery: (body: { source: string; since?: string }) => Promise<QueryReply>;
@@ -115,6 +118,21 @@ const FONTS = [
 const WIKILINK = /\[\[([^\[\]\n]+?)\]\]/g;
 /** A 1×1 transparent image, shown until an attachment's bytes arrive. */
 const PLACEHOLDER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+/** The placeholder of one image; the fragment says which, so `fillImages` finds it. */
+const placeholderFor = (key: string) => `${PLACEHOLDER}#${encodeURIComponent(key)}`;
+
+/**
+ * Puts an image's bytes into every <img> that waits for them, callouts and embedded notes included
+ * (their HTML is not drawn again). Null bytes: the image failed, which its own error handling shows.
+ */
+function fillImages(key: string, data: string | null) {
+  const waiting = placeholderFor(key);
+  for (const img of [...document.images]) {
+    if (img.getAttribute("src") !== waiting) continue;
+    if (data) img.src = data;
+    else img.dispatchEvent(new Event("error"));
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* The collaboration socket, carried by the native side                */
@@ -274,9 +292,23 @@ export default function NoteEditor(props: Props) {
   // Attachments: the lookup resolves names to files, the bytes come from the native side.
   const blobs = useRef(new Map<string, string>());
   const loading = useRef(new Set<string>());
+  // Images from other sites by URL; null when one could not be loaded (it shows as a link).
+  const remotes = useRef(new Map<string, string | null>());
   const lookup = useMemo<AttachmentLookup>(() => {
     const base = createAttachmentLookup(attachments);
-    return (target) => {
+    const remoteImage = (href: string) => {
+      const known = remotes.current.get(href);
+      if (known !== undefined) return known;
+      remotes.current.set(href, placeholderFor(href));
+      void live.current.loadRemoteImage(href).then((data) => {
+        remotes.current.set(href, data);
+        fillImages(href, data);
+        view.current?.dispatch({ effects: refreshImages.of(null) });
+        setBlobsVersion((v) => v + 1);
+      });
+      return placeholderFor(href);
+    };
+    return withRemoteImages((target) => {
       const ref = base(target);
       if (!ref) return null;
       const key = `${ref.path}\u0000${ref.sha256 ?? ""}`;
@@ -286,14 +318,15 @@ export default function NoteEditor(props: Props) {
         void live.current.loadAttachment(ref.path, ref.sha256 ?? null).then((data) => {
           if (!data) return;
           blobs.current.set(key, data);
+          fillImages(key, data);
           view.current?.dispatch({ effects: refreshImages.of(null) });
           setBlobsVersion((v) => v + 1);
         });
       }
       // Files the editor cannot show inline link to the native viewer (see onReadingClick) instead
       // of a request the WebView could not authenticate.
-      return { ...ref, url: url ?? (kindOf(ref.mime) === "image" ? PLACEHOLDER : `${ATTACHMENT_HREF}${encodeURIComponent(ref.path)}`) } satisfies AttachmentRef;
-    };
+      return { ...ref, url: url ?? (kindOf(ref.mime) === "image" ? placeholderFor(key) : `${ATTACHMENT_HREF}${encodeURIComponent(ref.path)}`) } satisfies AttachmentRef;
+    }, remoteImage);
   }, [attachments]);
   const lookupRef = useRef(lookup);
   useEffect(() => {
@@ -637,6 +670,7 @@ export default function NoteEditor(props: Props) {
     };
     mediaToCards(root);
     draw(root);
+    const stopLinking = linkFailedImages(root);
     void hydrateEmbeds(root, {
       load: (target) => live.current.loadNote(target),
       render: (md) => safeRender(md, exists.current, lookupRef.current),
@@ -645,6 +679,7 @@ export default function NoteEditor(props: Props) {
       chain: [noteId],
     });
     return () => {
+      stopLinking();
       signal.cancelled = true;
     };
   }, [html, mode.reader, noteId, blobsVersion, theme]);

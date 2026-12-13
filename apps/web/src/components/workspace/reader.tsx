@@ -10,6 +10,7 @@ import { consumeJump, onJump, revealMatchInElement } from "./search/jump";
 import { findFragment, onFragment, parseFragment, queueFragment, revealElement, takeFragment, type Fragment } from "@/lib/markdown/fragment-nav";
 import { api } from "./api";
 import type { AttachmentLookup } from "@/lib/markdown/attachments";
+import { REMOTE_IMAGE_PATH, linkFailedImages } from "@nexus/editor/markdown/remote-images";
 import { useAttachmentLookup } from "./attachments/context";
 import { Lightbox, type LightboxImage } from "./attachments/lightbox";
 
@@ -49,9 +50,11 @@ function safeRender(md: string, exists: (t: string) => boolean, attachments?: At
   }
 }
 
-/** A vault image in the note (not a linked one): it opens in the lightbox. */
+/** An image in the note, from the vault or another site (not a linked one): it opens in the lightbox. */
 const zoomable = (el: Element): el is HTMLImageElement =>
-  el instanceof HTMLImageElement && (el.getAttribute("src") ?? "").startsWith("/api/attachments/file?") && !el.closest("a");
+  el instanceof HTMLImageElement &&
+  ["/api/attachments/file?", `${REMOTE_IMAGE_PATH}?`].some((p) => (el.getAttribute("src") ?? "").startsWith(p)) &&
+  !el.closest("a");
 
 /** Reading view: sanitized HTML from the note, with wikilinks, tags, clickable tasks, embeds, attachments, math and diagrams. */
 export function Reader({
@@ -110,6 +113,9 @@ export function Reader({
       });
   }, [html]);
 
+  // An image from another site that cannot be loaded becomes a link to it (embeds included).
+  useLayoutEffect(() => (ref.current ? linkFailedImages(ref.current) : undefined), [html]);
+
   // Fill note embeds, then draw formulas and diagrams (in the note and in each embed).
   useEffect(() => {
     const root = ref.current;
@@ -132,7 +138,7 @@ export function Reader({
     const draw = (el: HTMLElement) => {
       void renderMath(el, signal);
       void renderMermaid(el, signal);
-      // Vault images open full size: reachable by keyboard, named for what they do.
+      // Images open full size: reachable by keyboard, named for what they do.
       for (const img of el.querySelectorAll("img")) {
         if (!zoomable(img) || img.hasAttribute("tabindex")) continue;
         img.tabIndex = 0;

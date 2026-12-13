@@ -6,7 +6,7 @@ import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Linking, Platform } from "react-native";
 import { ApiError } from "@/api/client";
-import { attachmentData, listAttachments, postQuery, type EditorApiConfig } from "@/api/editor";
+import { attachmentData, listAttachments, postQuery, remoteImageData, type EditorApiConfig } from "@/api/editor";
 import { useAuth } from "@/auth/auth";
 import type { NoteSession } from "@/data/note-session";
 import { keys } from "@/data/keys";
@@ -16,9 +16,24 @@ import { notify } from "@/lib/confirm";
 import { base64ToBytes, bytesToBase64 } from "@/lib/base64";
 import type { CollabStatus, EditorAttachment, EditorCollab, EditorHandle, SocketCommand, SocketEvent } from "./bridge";
 
-/** Attachment bytes already sent to an editor, newest last, so reopening a note does not download its images again. */
+/** Image bytes already sent to an editor, newest last, so reopening a note does not download its images again. */
 const blobCache = new Map<string, string>();
 const BLOB_CACHE_MAX = 40;
+
+async function cachedData(key: string, load: () => Promise<string | null>) {
+  const hit = blobCache.get(key);
+  if (hit) {
+    blobCache.delete(key);
+    blobCache.set(key, hit);
+    return hit;
+  }
+  const data = await load();
+  if (data) {
+    blobCache.set(key, data);
+    if (blobCache.size > BLOB_CACHE_MAX) blobCache.delete(blobCache.keys().next().value!);
+  }
+  return data;
+}
 const NO_ATTACHMENTS: EditorAttachment[] = [];
 
 /**
@@ -50,22 +65,15 @@ export function useEditorHost({
   const attachments = attachmentsQuery.data ?? NO_ATTACHMENTS;
 
   const loadAttachment = useCallback(
-    async (path: string, sha256: string | null) => {
-      const key = `${serverUrl}\u0000${vault ?? ""}\u0000${path}\u0000${sha256 ?? ""}`;
-      const hit = blobCache.get(key);
-      if (hit) {
-        blobCache.delete(key);
-        blobCache.set(key, hit);
-        return hit;
-      }
-      const data = await attachmentData(config, path, sha256 ?? undefined);
-      if (data) {
-        blobCache.set(key, data);
-        if (blobCache.size > BLOB_CACHE_MAX) blobCache.delete(blobCache.keys().next().value!);
-      }
-      return data;
-    },
+    (path: string, sha256: string | null) =>
+      cachedData(`${serverUrl}\u0000${vault ?? ""}\u0000${path}\u0000${sha256 ?? ""}`, () =>
+        attachmentData(config, path, sha256 ?? undefined),
+      ),
     [config, serverUrl, vault],
+  );
+  const loadRemoteImage = useCallback(
+    (href: string) => cachedData(`${serverUrl}\u0000remote\u0000${href}`, () => remoteImageData(config, href)),
+    [config, serverUrl],
   );
 
   const loadNote = useCallback(
@@ -222,6 +230,7 @@ export function useEditorHost({
       attachments,
       collab,
       loadAttachment,
+      loadRemoteImage,
       loadNote,
       postQuery: query,
       getNote,
