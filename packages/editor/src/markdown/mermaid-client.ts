@@ -102,8 +102,10 @@ function showError(pre: HTMLElement, message: string) {
 }
 
 /** Draw (or redraw, after a theme change) every ```mermaid block under `root`. */
+export const MERMAID_SELECTOR = 'pre > code[class~="language-mermaid" i]';
+
 export async function renderMermaid(root: HTMLElement, signal: { cancelled: boolean }): Promise<void> {
-  const blocks = [...root.querySelectorAll<HTMLElement>("pre > code.language-mermaid")];
+  const blocks = [...root.querySelectorAll<HTMLElement>(MERMAID_SELECTOR)];
   if (!blocks.length) return;
   loading ??= import("mermaid").then((m) => m.default);
   let mermaid: Mermaid;

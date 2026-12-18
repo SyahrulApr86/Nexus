@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { renderMermaid } from "@/lib/markdown/mermaid-client";
+import { renderPlantUml } from "@nexus/editor/markdown/plantuml-client";
 
 /**
  * Draws the shared note's ```mermaid blocks, as the reading view does (securityLevel "strict", no
@@ -16,6 +17,7 @@ export function ShareDiagrams() {
       signal.cancelled = true;
       signal = { cancelled: false };
       void renderMermaid(root, signal);
+      void renderPlantUml(root, signal);
     };
     draw();
     const media = window.matchMedia("(prefers-color-scheme: dark)");

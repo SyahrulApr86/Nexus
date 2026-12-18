@@ -134,6 +134,11 @@ describe("renderMarkdown: Obsidian syntax", () => {
     expect(render("- [ ] todo\n- [x] done")).toContain('<input type="checkbox" checked disabled> done');
     expect(render("| a |\n|---|\n| 1 |")).toContain("<td>1</td>");
   });
+
+  it("treats math on its own line as display math even with same-line delimiters", () => {
+    expect(render("$$x^2$$")).toContain('class="language-math math-display"');
+    expect(render("Value $x^2$.")).toContain('class="language-math math-inline"');
+  });
 });
 
 describe("renderMarkdown: XSS", () => {

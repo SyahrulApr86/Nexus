@@ -39,7 +39,11 @@ export async function renderMath(root: HTMLElement, signal: { cancelled: boolean
     const display = code.classList.contains("math-display");
     const out = document.createElement(display ? "div" : "span");
     out.className = display ? "math math-block" : "math";
-    katex.render(code.textContent ?? "", out, { ...OPTIONS, displayMode: display, ...(settings.output ? { output: settings.output } : {}) });
+    try {
+      katex.render(code.textContent ?? "", out, { ...OPTIONS, displayMode: display, ...(settings.output ? { output: settings.output } : {}) });
+    } catch {
+      continue;
+    }
     const target = display && code.parentElement?.tagName === "PRE" ? code.parentElement : code;
     target.replaceWith(out);
   }

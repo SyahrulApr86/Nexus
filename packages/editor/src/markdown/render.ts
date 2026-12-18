@@ -136,6 +136,16 @@ function preprocess(
   };
   const edits: { from: number; to: number; text: string }[] = escapes.map((i) => ({ from: i, to: i + 1, text: "\\$" }));
 
+  // Obsidian also accepts display math with its delimiters and formula on the same line.
+  for (const [from, to] of spans) {
+    if (md.slice(from, from + 2) !== "$$") continue;
+    const lineStart = md.lastIndexOf("\n", from - 1) + 1;
+    const nextLine = md.indexOf("\n", to);
+    if (md.slice(lineStart, from).trim() || md.slice(to, nextLine < 0 ? md.length : nextLine).trim()) continue;
+    const formula = md.slice(from + 2, to - 2);
+    if (!formula.includes("\n")) edits.push({ from, to, text: `$$\n${formula.trim()}\n$$` });
+  }
+
   for (const m of blanked.matchAll(/(!?)\[\[([^\[\]\n]+?)\]\]/g)) {
     const from = m.index!;
     const to = from + m[0].length;

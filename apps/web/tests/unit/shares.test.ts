@@ -96,7 +96,8 @@ describe("share options and policy", () => {
     expect(p).toContain("img-src 'self' data:");
     expect(p).toContain("form-action 'none'");
     expect(p).toContain("object-src 'none'");
-    expect(p).not.toContain("unsafe-eval");
+    expect(p).not.toContain("'unsafe-eval'");
+    expect(p).toContain("'wasm-unsafe-eval'");
     expect(p).not.toMatch(/https:/);
   });
 });

@@ -19,6 +19,7 @@ import { linkFailedImages, withRemoteImages } from "@nexus/editor/markdown/remot
 import { hydrateEmbeds } from "@nexus/editor/markdown/embeds-client";
 import { configureMath, renderMath } from "@nexus/editor/markdown/math-client";
 import { renderMermaid } from "@nexus/editor/markdown/mermaid-client";
+import { renderPlantUml } from "@nexus/editor/markdown/plantuml-client";
 import { renderMarkdown } from "@nexus/editor/markdown/render";
 import { toggleTaskAt } from "@nexus/editor/markdown/tasks";
 import {
@@ -653,20 +654,22 @@ export default function NoteEditor(props: Props) {
     [],
   );
 
+  useEffect(() => {
+    const rootStyle = document.documentElement.style;
+    for (const [k, v] of Object.entries(cssVariables(theme))) rootStyle.setProperty(k, String(v));
+    rootStyle.colorScheme = theme.scheme;
+  }, [theme]);
+
   // The reading view's HTML: the web renderer, with this editor's link check and attachments.
   const html = mode.reader ? safeRender(text, existsIn(noteNames), lookup) : "";
   useEffect(() => {
     const root = reading.current;
     if (!mode.reader || !root) return;
-    // The diagram library reads its colours from the page root, as on the web; this page keeps them
-    // on its own wrapper, so without this mermaid drew light boxes in dark mode.
-    const rootStyle = document.documentElement.style;
-    for (const [k, v] of Object.entries(cssVariables(theme))) rootStyle.setProperty(k, String(v));
-    rootStyle.colorScheme = theme.scheme;
     const signal = { cancelled: false };
     const draw = (el: HTMLElement) => {
       void renderMath(el, signal);
       void renderMermaid(el, signal);
+      void renderPlantUml(el, signal);
     };
     mediaToCards(root);
     draw(root);

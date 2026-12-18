@@ -352,7 +352,7 @@ export function sharePolicy(isDev = process.env.NODE_ENV !== "production") {
   return [
     "default-src 'none'",
     // Next's inline bootstrap needs 'unsafe-inline'; dev adds eval and the HMR socket.
-    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",

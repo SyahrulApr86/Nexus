@@ -55,7 +55,7 @@ export function collabConnectSource(url = process.env.NEXT_PUBLIC_COLLAB_URL, is
 export function contentSecurityPolicy(isDev = dev) {
   return [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "media-src 'self'",

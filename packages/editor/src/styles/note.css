@@ -378,12 +378,12 @@
     overflow-y: hidden;
   }
 
-  .reading .mermaid-diagram {
+  .reading :is(.mermaid-diagram, .plantuml-diagram) {
     margin: 1.25em 0;
     overflow-x: auto;
     text-align: center;
   }
-  .reading .mermaid-diagram svg {
+  .reading :is(.mermaid-diagram svg, .plantuml-diagram img) {
     max-width: 100%;
     height: auto;
   }
@@ -403,7 +403,7 @@
     overflow-x: auto;
     overflow-y: hidden;
   }
-  .reading .mermaid-error {
+  .reading :is(.mermaid-error, .plantuml-error) {
     margin: 1em 0 0.25em;
     font-family: var(--font-ui);
     font-size: 13px;

@@ -5,6 +5,7 @@ import { renderMarkdown } from "@/lib/markdown/render";
 import { toggleTask, toggleTaskAt } from "@/lib/markdown/tasks";
 import { hydrateEmbeds, type EmbedLoader } from "@/lib/markdown/embeds-client";
 import { renderMermaid } from "@/lib/markdown/mermaid-client";
+import { renderPlantUml } from "@nexus/editor/markdown/plantuml-client";
 import { renderMath } from "@/lib/markdown/math-client";
 import { consumeJump, onJump, revealMatchInElement } from "./search/jump";
 import { findFragment, onFragment, parseFragment, queueFragment, revealElement, takeFragment, type Fragment } from "@/lib/markdown/fragment-nav";
@@ -138,6 +139,7 @@ export function Reader({
     const draw = (el: HTMLElement) => {
       void renderMath(el, signal);
       void renderMermaid(el, signal);
+      void renderPlantUml(el, signal);
       // Images open full size: reachable by keyboard, named for what they do.
       for (const img of el.querySelectorAll("img")) {
         if (!zoomable(img) || img.hasAttribute("tabindex")) continue;
@@ -187,6 +189,7 @@ export function Reader({
     if (!themeKey || !ref.current) return;
     const signal = { cancelled: false };
     void renderMermaid(ref.current, signal);
+    void renderPlantUml(ref.current, signal);
     return () => {
       signal.cancelled = true;
     };

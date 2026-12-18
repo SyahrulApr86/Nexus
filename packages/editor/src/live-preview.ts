@@ -10,11 +10,11 @@
  * ==highlight== marks, [text](url) links, <autolinks>, bare URLs, [[wikilinks]]
  * (brackets, alias targets, heading separators), task checkboxes, bullet
  * markers, blockquote marks, horizontal rules and code fence markers.
- * Callouts (`> [!tip]- Title`) render as the reading view's callout block,
- * folding included, until the selection enters them. Trailing `^blockid`
+ * Callouts (`> [!tip]- Title`) and tables render as reading-view blocks
+ * until the selection enters them. Trailing `^blockid`
  * markers are hidden. Heading and block links (`[[Note#Heading]]`,
  * `[[Note#^id]]`) carry their fragment to `openLink`.
- * Left as source on purpose: tables, HTML, frontmatter, images, embeds
+ * Left as source on purpose: HTML, frontmatter, images, embeds
  * (![[note]]), ordered list numbers, setext headings, links whose syntax spans
  * lines, and everything inside those regions.
  *
@@ -43,6 +43,10 @@ import {
 import { syntaxTree } from "@codemirror/language";
 import { renderMarkdown } from "./markdown/render";
 import { renderMath } from "./markdown/math-client";
+import { MERMAID_SELECTOR, renderMermaid } from "./markdown/mermaid-client";
+import { PLANTUML_SELECTOR, renderPlantUml } from "./markdown/plantuml-client";
+import { scanMath } from "./markdown/math";
+import { maskCode, stripComments } from "@nexus/core/markdown";
 import { fragmentLine, type Fragment } from "./markdown/fragment-nav";
 import type { AttachmentLookup } from "./markdown/attachments";
 import { linkFailedImages } from "./markdown/remote-images";
@@ -153,35 +157,62 @@ class RuleWidget extends WidgetType {
   }
 }
 
-/**
- * A callout drawn as the reading view draws it: the same renderer and the same `.reading .callout`
- * styles. Links, tags and task boxes inside it work; a foldable callout's title folds it; any other
- * click places the caret there, which turns the callout back into source for editing.
- */
-class CalloutWidget extends WidgetType {
+type PreviewBlockKind = "callout" | "table" | "diagram" | "math";
+
+function mathElement(source: string, display: boolean) {
+  const code = document.createElement("code");
+  code.className = `math-${display ? "display" : "inline"}`;
+  const delimiter = source.startsWith("$$") ? 2 : 1;
+  code.textContent = source.slice(delimiter, -delimiter).trim();
+  return code;
+}
+
+class InlineMathWidget extends WidgetType {
+  constructor(readonly source: string) { super(); }
+  eq(other: InlineMathWidget) { return this.source === other.source; }
+  toDOM(view: EditorView) {
+    const wrap = document.createElement("span");
+    wrap.className = "cm-lp-math-inline reading";
+    wrap.append(mathElement(this.source, false));
+    void renderMath(wrap, { cancelled: false }).then(() => {
+      if (wrap.isConnected) view.requestMeasure();
+    });
+    return wrap;
+  }
+  ignoreEvent() { return false; }
+}
+
+const widgetCleanup = new WeakMap<HTMLElement, () => void>();
+
+/** The reading view's markup and styles, replaced with source when the caret enters the block. */
+class MarkdownBlockWidget extends WidgetType {
   constructor(
     readonly source: string,
     readonly handlers: LivePreviewHandlers,
+    readonly kind: PreviewBlockKind,
   ) {
     super();
   }
-  eq(other: CalloutWidget) {
+  eq(other: MarkdownBlockWidget) {
     // Same source: keep the DOM, so a callout folded or opened here stays that way.
-    return other.source === this.source;
+    return other.kind === this.kind && other.source === this.source;
   }
   toDOM(view: EditorView) {
     const wrap = document.createElement("div");
-    wrap.className = "cm-lp-callout reading";
+    wrap.className = `cm-lp-${this.kind} reading`;
     const exists = this.handlers.exists?.() ?? (() => true);
     let html: string;
     try {
-      html = renderMarkdown(this.source, exists, this.handlers.attachments?.());
+      html = this.kind === "math" ? "" : renderMarkdown(this.source, exists, this.handlers.attachments?.());
     } catch {
       html = "";
     }
-    wrap.innerHTML = html;
-    if (!wrap.querySelector(".callout")) {
+    if (this.kind === "math") wrap.append(mathElement(this.source.trim(), true));
+    else wrap.innerHTML = html;
+    const expected = this.kind === "table" ? "table" : this.kind === "callout" ? ".callout" : "code";
+    if (!wrap.querySelector(expected)) {
       wrap.textContent = this.source; // never hide text the renderer could not draw
+      wrap.style.whiteSpace = "pre-wrap";
     }
     // Task boxes in the source text; links and tags open as in the reading view.
     for (const box of wrap.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
@@ -190,8 +221,31 @@ class CalloutWidget extends WidgetType {
     }
     for (const a of wrap.querySelectorAll("a")) a.tabIndex = -1;
     for (const s of wrap.querySelectorAll("summary")) s.tabIndex = -1;
-    void renderMath(wrap, { cancelled: false });
-    linkFailedImages(wrap);
+    const mathSignal = { cancelled: false };
+    const measure = () => { if (wrap.isConnected) view.requestMeasure(); };
+    void renderMath(wrap, mathSignal).then(measure);
+    let diagramSignal = { cancelled: false };
+    const draw = () => {
+      diagramSignal.cancelled = true;
+      diagramSignal = { cancelled: false };
+      void Promise.all([renderMermaid(wrap, diagramSignal), renderPlantUml(wrap, diagramSignal)]).then(measure);
+    };
+    const hasDiagram = !!wrap.querySelector(`${MERMAID_SELECTOR}, ${PLANTUML_SELECTOR}`);
+    const observer = hasDiagram ? new MutationObserver(draw) : null;
+    const media = hasDiagram ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    if (observer) {
+      draw();
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
+      media?.addEventListener("change", draw);
+    }
+    const stopImages = linkFailedImages(wrap);
+    widgetCleanup.set(wrap, () => {
+      mathSignal.cancelled = true;
+      diagramSignal.cancelled = true;
+      observer?.disconnect();
+      media?.removeEventListener("change", draw);
+      stopImages();
+    });
 
     wrap.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
@@ -234,55 +288,95 @@ class CalloutWidget extends WidgetType {
     });
     // The browser's own <summary> toggle would undo the one above.
     wrap.addEventListener("click", (e) => {
-      if ((e.target as HTMLElement).closest("summary, a")) e.preventDefault();
+      const el = e.target as HTMLElement;
+      if (el.closest("summary, a")) {
+        e.preventDefault();
+        return;
+      }
+      if (this.kind !== "callout") {
+        const row = el.closest<HTMLTableRowElement>("tr");
+        const first = view.state.doc.lineAt(view.posAtDOM(wrap)).number;
+        // The rendered header has no delimiter row, so skip it for body rows.
+        const offset = row && row.rowIndex > 0 ? row.rowIndex + 1 : 0;
+        const anchor = view.state.doc.line(Math.min(first + offset, view.state.doc.lines)).from;
+        view.dispatch({ selection: { anchor }, scrollIntoView: true, userEvent: "select" });
+        view.focus();
+      }
     });
     return wrap;
   }
   ignoreEvent(e: Event) {
     const el = e.target as HTMLElement | null;
     // Links, task boxes and fold toggles belong to the widget; everything else to the editor.
-    return !!el?.closest?.("summary, a, input");
+    return this.kind !== "callout" || !!el?.closest?.("summary, a, input");
   }
+  destroy(dom: HTMLElement) { widgetCleanup.get(dom)?.(); }
   get estimatedHeight() {
     return Math.max(48, this.source.split("\n").length * 29 + 24);
   }
 }
 
-/** Top-level callouts as whole-line ranges, from the syntax tree. */
-function calloutRanges(state: EditorState): { from: number; to: number }[] {
-  const out: { from: number; to: number }[] = [];
-  const fmEnd = frontmatterEnd(state);
-  for (let n = syntaxTree(state).topNode.firstChild; n; n = n.nextSibling) {
-    if (n.name !== "Blockquote" || n.from < fmEnd) continue;
-    const first = state.doc.lineAt(n.from);
-    if (!CALLOUT_HEAD.test(first.text)) continue;
-    out.push({ from: first.from, to: state.doc.lineAt(n.to).to });
+const mathCache = new WeakMap<EditorState["doc"], [number, number][]>();
+function formulas(state: EditorState) {
+  let spans = mathCache.get(state.doc);
+  if (!spans) {
+    spans = scanMath(maskCode(stripComments(state.doc.toString()))).spans;
+    mathCache.set(state.doc, spans);
   }
-  return out;
+  return spans;
 }
 
-/** Callouts drawn as widgets: all of them, except one the selection touches while the editor has focus. */
-function renderedCallouts(state: EditorState, focused: boolean) {
-  return calloutRanges(state).filter(
+/** Top-level blocks occupy whole lines, so their replacement can change editor height. */
+function blockRanges(state: EditorState): { from: number; to: number; kind: PreviewBlockKind }[] {
+  const out: { from: number; to: number; kind: PreviewBlockKind }[] = [];
+  const fmEnd = frontmatterEnd(state);
+  for (let n = syntaxTree(state).topNode.firstChild; n; n = n.nextSibling) {
+    if (n.from < fmEnd) continue;
+    const first = state.doc.lineAt(n.from);
+    if (n.name === "Table") {
+      out.push({ from: first.from, to: state.doc.lineAt(n.to).to, kind: "table" });
+    } else if (n.name === "Blockquote" && CALLOUT_HEAD.test(first.text)) {
+      out.push({ from: first.from, to: state.doc.lineAt(n.to).to, kind: "callout" });
+    } else if (n.name === "FencedCode" && n.getChildren("CodeMark").length >= 2) {
+      const info = n.getChild("CodeInfo");
+      if (info && /^(?:mermaid|plantuml|puml)(?:\s|$)/i.test(state.doc.sliceString(info.from, info.to).trim())) {
+        out.push({ from: first.from, to: state.doc.lineAt(n.to).to, kind: "diagram" });
+      }
+    }
+  }
+  for (const [from, to] of formulas(state)) {
+    if (from < fmEnd || state.doc.sliceString(from, from + 2) !== "$$") continue;
+    const first = state.doc.lineAt(from);
+    const last = state.doc.lineAt(to);
+    if (state.doc.sliceString(first.from, from).trim() || state.doc.sliceString(to, last.to).trim()) continue;
+    if (inRaw(state, from) || out.some((block) => from <= block.to && to >= block.from)) continue;
+    out.push({ from: first.from, to: last.to, kind: "math" });
+  }
+  return out.sort((a, b) => a.from - b.from);
+}
+
+/** Blocks drawn as widgets, except those the selection touches while the editor has focus. */
+function renderedBlocks(state: EditorState, focused: boolean) {
+  return blockRanges(state).filter(
     (c) => !(focused && state.selection.ranges.some((r) => r.from <= c.to && r.to >= c.from)),
   );
 }
 
-const calloutFocus = StateEffect.define<boolean>();
+const blockFocus = StateEffect.define<boolean>();
 
 /**
- * Up and Down step into a rendered callout instead of over it (a block widget is one unit for
+ * Up and Down step into a rendered block instead of over it (a block widget is one unit for
  * vertical motion): the caret lands on its first line going down, its last going up, which turns
  * it into source.
  */
-const enterCallout = (dir: 1 | -1) => (view: EditorView) => {
+const enterBlock = (dir: 1 | -1) => (view: EditorView) => {
   const sel = view.state.selection.main;
   if (!sel.empty || view.state.selection.ranges.length > 1) return false;
   const { doc } = view.state;
   const n = doc.lineAt(sel.head).number + dir;
   if (n < 1 || n > doc.lines) return false;
   const next = doc.line(n);
-  const c = renderedCallouts(view.state, true).find((r) => (dir > 0 ? r.from === next.from : r.to === next.to));
+  const c = renderedBlocks(view.state, true).find((r) => (dir > 0 ? r.from === next.from : r.to === next.to));
   if (!c) return false;
   view.dispatch({ selection: { anchor: dir > 0 ? c.from : doc.lineAt(c.to).from }, scrollIntoView: true, userEvent: "select" });
   return true;
@@ -527,18 +621,25 @@ function buildDecorations(view: EditorView): DecorationSet {
   };
   const wikiRanges: [number, number][] = [];
   const insideWiki = (from: number, to: number) => wikiRanges.some(([a, b]) => from < b && to > a);
-  // Callouts drawn as widgets (calloutField) get no inline decorations of their own.
-  const callouts = renderedCallouts(state, view.hasFocus);
-  const inCallout = (pos: number) => callouts.some((c) => pos >= c.from && pos <= c.to);
+  // Callouts drawn as widgets get no inline decorations of their own.
+  const blocks = renderedBlocks(state, view.hasFocus);
+  const inBlock = (pos: number) => blocks.some((c) => pos >= c.from && pos <= c.to);
+  const math = formulas(state).filter(([from]) => from >= fmEnd && !inRaw(state, from));
+  const inFormula = (pos: number) => math.some(([from, to]) => pos >= from && pos < to);
 
   for (const { from, to } of view.visibleRanges) {
     const text = doc.sliceString(from, to);
+
+    for (const [start, end] of math) {
+      if (start < from || end > to || !sameLine(start, end) || inBlock(start) || isActiveRange(start, end)) continue;
+      add(Decoration.replace({ widget: new InlineMathWidget(doc.sliceString(start, end)) }), start, end, "h");
+    }
 
     // Trailing ^blockid markers are hidden like Obsidian's, except on the lines being edited.
     for (const m of text.matchAll(BLOCK_ID)) {
       const start = from + m.index! + m[1].length;
       const end = from + m.index! + m[0].length;
-      if (start < fmEnd || inRaw(state, start) || isActive(start) || inCallout(start)) continue;
+      if (start < fmEnd || inRaw(state, start) || isActive(start) || inBlock(start) || inFormula(start)) continue;
       add(hide, start - m[1].length, end, "h");
     }
 
@@ -548,7 +649,7 @@ function buildDecorations(view: EditorView): DecorationSet {
       const end = start + m[0].length;
       if (start < fmEnd || inRaw(state, start)) continue;
       wikiRanges.push([start, end]);
-      if (inCallout(start)) continue;
+      if (inBlock(start) || inFormula(start)) continue;
       if (m[1] === "!" || isActive(start)) continue; // embeds stay as source
       const inner = m[2];
       const innerFrom = start + 2;
@@ -568,7 +669,7 @@ function buildDecorations(view: EditorView): DecorationSet {
     for (const m of text.matchAll(HIGHLIGHT)) {
       const start = from + m.index!;
       const end = start + m[0].length;
-      if (start < fmEnd || inRaw(state, start) || isActive(start) || inCallout(start)) continue;
+      if (start < fmEnd || inRaw(state, start) || isActive(start) || inBlock(start) || inFormula(start)) continue;
       add(hide, start, start + 2, "h");
       add(hide, end - 2, end, "h");
     }
@@ -578,7 +679,7 @@ function buildDecorations(view: EditorView): DecorationSet {
       to,
       enter: (node) => {
         if (node.to <= fmEnd) return false;
-        if (node.name === "Blockquote" && inCallout(node.from)) return false;
+        if (node.name !== "Document" && (inBlock(node.from) || math.some(([start, end]) => node.from >= start && node.to <= end))) return false;
         switch (node.name) {
           case "FencedCode": {
             if (isActiveRange(node.from, node.to)) return false;
@@ -776,6 +877,12 @@ const theme = EditorView.baseTheme({
   ".cm-lp-callout": { padding: "6px 0", cursor: "text", whiteSpace: "normal" },
   ".cm-lp-callout > .callout": { margin: "0" },
   ".cm-lp-callout summary, .cm-lp-callout a, .cm-lp-callout input": { cursor: "pointer" },
+  ".cm-lp-table": { padding: "6px 0", cursor: "text", whiteSpace: "normal", maxWidth: "100%" },
+  ".cm-lp-table > table": { margin: "0" },
+  ".cm-lp-table th, .cm-lp-table td": { overflowWrap: "normal" },
+  ".cm-lp-table a": { cursor: "pointer" },
+  ".cm-lp-diagram, .cm-lp-math": { padding: "6px 0", cursor: "text", whiteSpace: "normal", maxWidth: "100%" },
+  ".cm-lp-math-inline": { cursor: "text", fontSize: "inherit", lineHeight: "inherit" },
 });
 
 export function livePreview(handlers: LivePreviewHandlers): Extension {
@@ -837,36 +944,36 @@ export function livePreview(handlers: LivePreviewHandlers): Extension {
     return true;
   };
 
-  const calloutField = StateField.define<{ focused: boolean; deco: DecorationSet }>({
-    create: (state) => ({ focused: false, deco: calloutDecorations(state, false) }),
+  const blockField = StateField.define<{ focused: boolean; deco: DecorationSet }>({
+    create: (state) => ({ focused: false, deco: blockDecorations(state, false) }),
     update(value, tr) {
       let focused = value.focused;
-      for (const e of tr.effects) if (e.is(calloutFocus)) focused = e.value;
+      for (const e of tr.effects) if (e.is(blockFocus)) focused = e.value;
       if (focused === value.focused && !tr.docChanged && !tr.selection && syntaxTree(tr.startState) === syntaxTree(tr.state))
         return value;
-      return { focused, deco: calloutDecorations(tr.state, focused) };
+      return { focused, deco: blockDecorations(tr.state, focused) };
     },
     provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
   });
-  function calloutDecorations(state: EditorState, focused: boolean): DecorationSet {
+  function blockDecorations(state: EditorState, focused: boolean): DecorationSet {
     try {
       return Decoration.set(
-        renderedCallouts(state, focused).map((c) =>
-          Decoration.replace({ widget: new CalloutWidget(state.doc.sliceString(c.from, c.to), handlers), block: true }).range(
+        renderedBlocks(state, focused).map((c) =>
+          Decoration.replace({ widget: new MarkdownBlockWidget(state.doc.sliceString(c.from, c.to), handlers, c.kind), block: true }).range(
             c.from,
             c.to,
           ),
         ),
       );
     } catch (err) {
-      console.error("Live preview: callouts left as source:", err);
+      console.error("Live preview: blocks left as source:", err);
       return Decoration.none;
     }
   }
 
   return [
-    calloutField,
-    EditorView.focusChangeEffect.of((_state, focusing) => calloutFocus.of(focusing)),
+    blockField,
+    EditorView.focusChangeEffect.of((_state, focusing) => blockFocus.of(focusing)),
     flashField,
     plugin,
     clicks,
@@ -877,8 +984,8 @@ export function livePreview(handlers: LivePreviewHandlers): Extension {
     Prec.high(
       keymap.of([
         { key: "Mod-l", run: toggleChecklist },
-        { key: "ArrowDown", run: enterCallout(1) },
-        { key: "ArrowUp", run: enterCallout(-1) },
+        { key: "ArrowDown", run: enterBlock(1) },
+        { key: "ArrowUp", run: enterBlock(-1) },
         { key: "Alt-Enter", run: followLink(false) },
         { key: "Shift-Alt-Enter", run: followLink(true) },
       ]),

@@ -28,6 +28,8 @@ Antarmuka berbahasa Inggris dengan tata letak Obsidian: ribbon, file explorer da
 - Callout `> [!note]`, `> [!warning]+ Judul`, `> [!faq]- Judul` (bisa dilipat), semua tipe dan alias Obsidian
 - Matematika `$inline$` dan `$$blok$$` (KaTeX, `trust` mati); "$5 dan $10" tetap teks
 - Diagram Mermaid di blok ```` ```mermaid ```` (dimuat hanya bila dipakai, `securityLevel: strict`, warna ikut tema)
+- Diagram PlantUML di blok ```` ```plantuml ```` atau ```` ```puml ```` dirender di perangkat dengan engine resmi PlantUML dan Graphviz/Viz.js, tanpa mengirim isi diagram ke server luar. File dan library eksternal tidak dibaca.
+- Tabel Markdown, rumus inline dan blok, serta blok Mermaid dan PlantUML tampil juga di Live Preview; masuk ke blok atau baris rumus untuk mengedit sumber Markdown.
 - Embed catatan `![[Catatan]]` dan `![[Catatan#Heading]]` saat berdiri sendiri di satu baris (maksimal 2 tingkat, siklus dicegah)
 - Komentar `%%…%%` disembunyikan; footnote `[^1]` menggulir di dalam catatan
 - Lampiran: `![[foto.png]]`, `![[foto.png|300]]`, `![[foto.png|300x200]]`, `![alt](foto.png)`, `![alt](sub/nama%20file.png)` menjadi `<img loading="lazy">`; audio dan video menjadi pemutar dengan kontrol; PDF menjadi kartu link yang terbuka di tab baru. Target dicari seperti Obsidian: path persis dulu, lalu nama file dengan path terpendek. Lampiran yang tidak ada tampil sebagai label pudar seperti link catatan yang belum ada, tetapi tidak bisa diklik. Gambar dari situs lain `![alt](https://…)` juga tampil (Live Preview, mode baca, dan app mobile), diambil lewat server, bukan oleh browser (lihat [Gambar dari situs lain](#gambar-dari-situs-lain)). Gambar yang gagal diambil jadi link.
@@ -661,10 +663,8 @@ Juga resource `nexus://note/{path}` (daftar 500 catatan terbaru). Semua tulisan 
 
 ## Belum ada (roadmap)
 
-- Live preview ala Obsidian (sembunyikan sintaks markdown di baris yang tidak aktif)
 - UI lampiran: tempel/seret gambar di editor, daftar lampiran di file explorer (API sudah ada)
 - Lampiran ikut dipindah atau dihapus saat folder induknya di-rename atau dihapus; pembersihan blob yatim saat vault dihapus
-- Callout `> [!note]`, Mermaid, LaTeX/KaTeX
 - Template, serta UI untuk bookmark dan riwayat versi catatan (API sudah ada)
 - Canvas (`.canvas`), publish halaman publik, kolaborasi real-time (Yjs)
 - Service worker dan mode offline untuk PWA
