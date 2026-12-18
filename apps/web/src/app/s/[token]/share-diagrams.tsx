@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { renderMermaid } from "@/lib/markdown/mermaid-client";
 import { renderPlantUml } from "@nexus/editor/markdown/plantuml-client";
+import { attachDiagramZoom } from "@nexus/editor/markdown/diagram-zoom";
 
 /**
  * Draws the shared note's ```mermaid blocks, as the reading view does (securityLevel "strict", no
@@ -20,12 +21,14 @@ export function ShareDiagrams() {
       void renderPlantUml(root, signal);
     };
     draw();
+    const stopZoom = attachDiagramZoom(root);
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     media.addEventListener("change", draw);
     const observer = new MutationObserver(draw);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
       signal.cancelled = true;
+      stopZoom();
       media.removeEventListener("change", draw);
       observer.disconnect();
     };

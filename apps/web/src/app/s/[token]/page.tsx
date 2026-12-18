@@ -102,8 +102,8 @@ async function SharedNote({ params }: { params: PageProps<"/s/[token]">["params"
       </header>
       {/* Sanitised by the app's markdown renderer (rehype-sanitize), then links and images made safe in renderSharedNote. */}
       <div className="reading sh-body" dangerouslySetInnerHTML={{ __html: found.html }} />
-      {/* Mermaid diagrams are drawn in the browser (strict security level); everything else is static. */}
-      {found.html.includes('class="language-mermaid"') && <ShareDiagrams />}
+      {/* Diagrams are drawn in the browser (Mermaid with strict security level, PlantUML from the bundled engine); everything else is static. */}
+      {/class="language-(?:mermaid|plantuml|puml)"/.test(found.html) && <ShareDiagrams />}
     </article>
   );
 }

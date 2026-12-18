@@ -73,17 +73,27 @@ export async function renderPlantUml(root: HTMLElement, signal: { cancelled: boo
     try {
       const url = await diagram(code.textContent ?? "", dark);
       if (signal.cancelled || !pre.isConnected) return;
+      if (!pre.id) pre.id = `nexus-plantuml-source-${++sequence}`;
       const img = document.createElement("img");
       img.alt = "PlantUML diagram";
-      if (!pre.id) pre.id = `nexus-plantuml-source-${++sequence}`;
-      img.setAttribute("aria-describedby", pre.id);
       img.src = url;
       await img.decode();
       if (signal.cancelled || !pre.isConnected) return;
+      host.dataset.diagramLabel = "PlantUML diagram";
+      host.setAttribute("role", "button");
+      host.tabIndex = 0;
+      host.setAttribute("aria-haspopup", "dialog");
+      host.setAttribute("aria-label", "PlantUML diagram, open zoomed view");
+      host.setAttribute("aria-describedby", pre.id);
       host.replaceChildren(img);
       pre.hidden = true;
     } catch (error) {
       if (signal.cancelled || !pre.isConnected) return;
+      host.removeAttribute("role");
+      host.removeAttribute("tabindex");
+      host.removeAttribute("aria-haspopup");
+      host.removeAttribute("aria-label");
+      delete host.dataset.diagramLabel;
       const message = document.createElement("p");
       message.className = "plantuml-error";
       message.textContent = `Couldn’t draw this diagram: ${error instanceof Error ? error.message.slice(0, 180) : "Unknown error"}`;

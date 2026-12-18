@@ -6,6 +6,7 @@ import { toggleTask, toggleTaskAt } from "@/lib/markdown/tasks";
 import { hydrateEmbeds, type EmbedLoader } from "@/lib/markdown/embeds-client";
 import { renderMermaid } from "@/lib/markdown/mermaid-client";
 import { renderPlantUml } from "@nexus/editor/markdown/plantuml-client";
+import { attachDiagramZoom } from "@nexus/editor/markdown/diagram-zoom";
 import { renderMath } from "@/lib/markdown/math-client";
 import { consumeJump, onJump, revealMatchInElement } from "./search/jump";
 import { findFragment, onFragment, parseFragment, queueFragment, revealElement, takeFragment, type Fragment } from "@/lib/markdown/fragment-nav";
@@ -116,6 +117,12 @@ export function Reader({
 
   // An image from another site that cannot be loaded becomes a link to it (embeds included).
   useLayoutEffect(() => (ref.current ? linkFailedImages(ref.current) : undefined), [html]);
+
+  // Clicking a diagram opens the zoom viewer; its raw source stays one toggle away.
+  useEffect(() => {
+    const root = ref.current;
+    return root ? attachDiagramZoom(root) : undefined;
+  }, [html]);
 
   // Fill note embeds, then draw formulas and diagrams (in the note and in each embed).
   useEffect(() => {

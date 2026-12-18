@@ -76,11 +76,39 @@ test("Mermaid, PlantUML and LaTeX render in Live Preview and reading view", asyn
   await expect(pane.locator(".cm-lp-math .math-block")).toBeVisible();
   await expect(pane.locator(".cm-lp-diagram .mermaid-diagram svg")).toBeVisible();
   await expect(pane.locator(".cm-lp-diagram .plantuml-diagram img")).toHaveCount(2);
+
+  const viewer = page.locator("dialog.diagram-zoom");
   await pane.locator(".cm-lp-diagram .mermaid-diagram").click();
+  await expect(viewer).toBeVisible();
+  await expect(viewer.locator(".diagram-zoom-level")).toHaveText("100%");
+  await viewer.getByRole("button", { name: "Zoom in" }).click();
+  await expect(viewer.locator(".diagram-zoom-level")).toHaveText("125%");
+  await viewer.getByRole("button", { name: "Zoom out" }).click();
+  await expect(viewer.locator(".diagram-zoom-level")).toHaveText("100%");
+  await viewer.getByRole("button", { name: "Source", exact: true }).click();
+  await expect(viewer.locator(".diagram-zoom-source")).toContainText("flowchart TD");
+  await viewer.getByRole("button", { name: "Edit source" }).click();
+  await expect(viewer).toHaveCount(0);
   await expect(pane.locator(".cm-line", { hasText: "flowchart TD" })).toBeVisible();
 
   await pressUntilVisible(page, "ControlOrMeta+E", pane.getByRole("button", { name: "Switch to editing view" }));
   await expect(pane.locator(".reading .math")).toHaveCount(2);
-  await expect(pane.locator(".reading .mermaid-diagram svg")).toBeVisible();
+  const readingDiagram = pane.locator(".reading .mermaid-diagram");
+  await expect(readingDiagram.locator("svg")).toBeVisible();
   await expect(pane.locator(".reading .plantuml-diagram img")).toHaveCount(2);
+  await readingDiagram.click();
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByRole("button", { name: "Edit source" })).toHaveCount(0);
+  await viewer.getByRole("button", { name: "Source", exact: true }).click();
+  await expect(viewer.locator(".diagram-zoom-source")).toContainText("flowchart TD");
+  await viewer.getByRole("button", { name: "Diagram", exact: true }).click();
+  await expect(viewer.locator(".diagram-zoom-canvas svg")).toBeVisible();
+  await viewer.getByRole("button", { name: "Close diagram" }).click();
+  await expect(viewer).toHaveCount(0);
+
+  await pane.locator(".reading .plantuml-diagram").first().click();
+  await expect(viewer).toBeVisible();
+  await expect(viewer.locator(".diagram-zoom-canvas img")).toBeVisible();
+  await viewer.getByRole("button", { name: "Close diagram" }).click();
+  await expect(viewer).toHaveCount(0);
 });

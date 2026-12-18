@@ -20,6 +20,7 @@ import { hydrateEmbeds } from "@nexus/editor/markdown/embeds-client";
 import { configureMath, renderMath } from "@nexus/editor/markdown/math-client";
 import { renderMermaid } from "@nexus/editor/markdown/mermaid-client";
 import { renderPlantUml } from "@nexus/editor/markdown/plantuml-client";
+import { attachDiagramZoom } from "@nexus/editor/markdown/diagram-zoom";
 import { renderMarkdown } from "@nexus/editor/markdown/render";
 import { toggleTaskAt } from "@nexus/editor/markdown/tasks";
 import {
@@ -674,6 +675,7 @@ export default function NoteEditor(props: Props) {
     mediaToCards(root);
     draw(root);
     const stopLinking = linkFailedImages(root);
+    const stopZoom = attachDiagramZoom(root);
     void hydrateEmbeds(root, {
       load: (target) => live.current.loadNote(target),
       render: (md) => safeRender(md, exists.current, lookupRef.current),
@@ -683,6 +685,7 @@ export default function NoteEditor(props: Props) {
     });
     return () => {
       stopLinking();
+      stopZoom();
       signal.cancelled = true;
     };
   }, [html, mode.reader, noteId, blobsVersion, theme]);

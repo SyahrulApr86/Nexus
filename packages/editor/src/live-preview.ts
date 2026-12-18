@@ -45,6 +45,7 @@ import { renderMarkdown } from "./markdown/render";
 import { renderMath } from "./markdown/math-client";
 import { MERMAID_SELECTOR, renderMermaid } from "./markdown/mermaid-client";
 import { PLANTUML_SELECTOR, renderPlantUml } from "./markdown/plantuml-client";
+import { attachDiagramZoom } from "./markdown/diagram-zoom";
 import { scanMath } from "./markdown/math";
 import { maskCode, stripComments } from "@nexus/core/markdown";
 import { fragmentLine, type Fragment } from "./markdown/fragment-nav";
@@ -239,12 +240,22 @@ class MarkdownBlockWidget extends WidgetType {
       media?.addEventListener("change", draw);
     }
     const stopImages = linkFailedImages(wrap);
+    const stopZoom = hasDiagram
+      ? attachDiagramZoom(wrap, {
+          onEditSource: () => {
+            const pos = view.posAtDOM(wrap);
+            view.dispatch({ selection: { anchor: pos }, scrollIntoView: true, userEvent: "select" });
+            view.focus();
+          },
+        })
+      : () => {};
     widgetCleanup.set(wrap, () => {
       mathSignal.cancelled = true;
       diagramSignal.cancelled = true;
       observer?.disconnect();
       media?.removeEventListener("change", draw);
       stopImages();
+      stopZoom();
     });
 
     wrap.addEventListener("mousedown", (e) => {
@@ -253,7 +264,13 @@ class MarkdownBlockWidget extends WidgetType {
       const summary = el.closest("summary");
       const a = el.closest("a");
       const box = el instanceof HTMLInputElement && el.type === "checkbox" ? el : null;
-      if (!summary && !a && !box) return; // the editor places the caret
+      if (!summary && !a && !box) {
+        if (el.closest(".mermaid-diagram, .plantuml-diagram")) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return; // the editor places the caret
+      }
       e.preventDefault();
       if (box) {
         const at = Number(box.closest("li[data-task-offset]")?.getAttribute("data-task-offset"));

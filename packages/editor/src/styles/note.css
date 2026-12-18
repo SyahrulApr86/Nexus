@@ -717,3 +717,151 @@
   }
 }
 /* ---- end query-block ---- */
+
+/* ---- diagram zoom: Mermaid and PlantUML diagrams open in a zoomable viewer (packages/editor/src/markdown/diagram-zoom.ts) ---- */
+@layer components {
+  :is(.mermaid-diagram, .plantuml-diagram)[role="button"] {
+    cursor: zoom-in;
+  }
+  :is(.mermaid-diagram, .plantuml-diagram)[role="button"]:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  dialog.diagram-zoom {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+  }
+  dialog.diagram-zoom::backdrop {
+    background: var(--scrim, rgb(0 0 0 / 0.72));
+  }
+  .diagram-zoom-frame {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    padding: 12px;
+  }
+  .diagram-zoom-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--sheet);
+    box-shadow: var(--shadow-float, none);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .diagram-zoom-title {
+    margin-right: auto;
+    padding: 0 4px;
+    font-weight: 600;
+  }
+  .diagram-zoom-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .diagram-zoom-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 9px;
+    border: 1px solid var(--control);
+    border-radius: 6px;
+    background: var(--sheet);
+    color: var(--fg);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .diagram-zoom-btn:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .diagram-zoom-btn:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .diagram-zoom-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .diagram-zoom-close {
+    font-size: 18px;
+    line-height: 1;
+  }
+  .diagram-zoom-level {
+    min-width: 4.5ch;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .diagram-zoom-stage {
+    box-sizing: border-box;
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--sheet);
+  }
+  .diagram-zoom-stage:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .diagram-zoom-canvas {
+    margin: auto;
+    flex: none;
+  }
+  .diagram-zoom-canvas > :is(svg, img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    border-radius: 0;
+  }
+  .diagram-zoom-source {
+    flex: 0 0 auto;
+    align-self: flex-start;
+    width: min(100%, 72rem);
+    margin: 0 auto;
+    font-family: var(--font-code);
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--fg);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .diagram-zoom-source code {
+    font: inherit;
+  }
+  .diagram-zoom [hidden] {
+    display: none !important;
+  }
+  @media (pointer: coarse) {
+    .diagram-zoom-btn {
+      min-width: 40px;
+      height: 40px;
+    }
+  }
+}
+/* ---- end diagram zoom ---- */

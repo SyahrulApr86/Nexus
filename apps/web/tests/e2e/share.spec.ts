@@ -40,6 +40,33 @@ test("share link: create, open signed out, revoke, then the link stops working",
   }
 });
 
+test("a shared note draws its diagrams and opens the zoom viewer", async ({ page, api, browser }) => {
+  const note = await api.createNote(
+    "Shared diagrams",
+    "```mermaid\nflowchart TD\n  A --> B\n```\n\n```plantuml\n@startuml\nAlice -> Bob: Hello\n@enduml\n```",
+  );
+  const created = await page.request.post(`/api/notes/${note.id}/share`, { headers: JSON_HEADERS, data: {} });
+  expect(created.ok()).toBe(true);
+  const link = (await created.json()) as { url: string };
+  const visitor = await browser.newContext();
+  try {
+    const guest = await visitor.newPage();
+    await guest.goto(link.url);
+    const body = guest.locator(".sh-body");
+    await expect(body.locator(".mermaid-diagram svg")).toBeVisible();
+    await expect(body.locator(".plantuml-diagram img")).toBeVisible();
+    await body.locator(".mermaid-diagram").click();
+    const viewer = guest.locator("dialog.diagram-zoom");
+    await expect(viewer).toBeVisible();
+    await viewer.getByRole("button", { name: "Source", exact: true }).click();
+    await expect(viewer.locator(".diagram-zoom-source")).toContainText("flowchart TD");
+    await viewer.getByRole("button", { name: "Close diagram" }).click();
+    await expect(viewer).toHaveCount(0);
+  } finally {
+    await visitor.close();
+  }
+});
+
 test("a revoked or unknown share link answers HTTP 404", async ({ page, api }) => {
   const note = await api.createNote("Shared then revoked", "Gone soon.");
   const created = await page.request.post(`/api/notes/${note.id}/share`, { headers: JSON_HEADERS, data: {} });

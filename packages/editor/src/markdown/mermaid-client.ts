@@ -148,8 +148,12 @@ export async function renderMermaid(root: HTMLElement, signal: { cancelled: bool
       }
       if (signal.cancelled) return;
       host.innerHTML = svg;
-      host.setAttribute("role", "img");
-      host.setAttribute("aria-label", describe(source));
+      const kind = describe(source);
+      host.dataset.diagramLabel = kind;
+      host.setAttribute("role", "button");
+      host.tabIndex = 0;
+      host.setAttribute("aria-haspopup", "dialog");
+      host.setAttribute("aria-label", `${kind}, open zoomed view`);
       // The source stays available to assistive tech as the diagram's description.
       if (!pre.id) pre.id = `nexus-mermaid-source-${++seq}`;
       host.setAttribute("aria-describedby", pre.id);
