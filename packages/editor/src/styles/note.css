@@ -163,6 +163,7 @@
   .reading th,
   .reading td {
     padding: 6px 12px;
+    min-width: 12ch;
     border-bottom: 1px solid var(--rule);
     text-align: left;
   }
