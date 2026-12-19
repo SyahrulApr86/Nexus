@@ -18,17 +18,17 @@
     "test:unit": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@codemirror/commands": "^6.11.1",
+    "@codemirror/commands": "^6.11.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.43.15",
+    "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
     "@nexus/core": "workspace:*",
     "@plantuml/core": "1.2026.10",
     "@viz-js/viz": "3.32.0",
-    "katex": "0.16.47",
-    "lib0": "0.2.120",
-    "mermaid": "12.3.0",
+    "katex": "0.19.1",
+    "lib0": "0.2.121",
+    "mermaid": "12.4.1",
     "rehype-sanitize": "^6.0.0",
     "rehype-stringify": "^10.0.1",
     "remark-frontmatter": "^5.0.0",
@@ -45,7 +45,7 @@
   "devDependencies": {
     "eslint": "^9",
     "typescript": "^5",
-    "typescript-eslint": "8.72.2",
-    "vitest": "^5.1.0"
+    "typescript-eslint": "8.76.0",
+    "vitest": "^5.1.2"
   }
 }
