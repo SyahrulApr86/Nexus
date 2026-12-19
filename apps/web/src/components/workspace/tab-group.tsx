@@ -13,7 +13,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, EllipsisVertical, GitFork, PanelRight, Pencil, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, EllipsisVertical, GitFork, PanelRight, Pencil, Plus, StretchHorizontal, X } from "lucide-react";
 import {
   currentView,
   sameItems,
@@ -31,6 +31,7 @@ import { Editor } from "./editor";
 import { Presence } from "./collab/presence";
 /* end collab-editor */
 import { Reader } from "./reader";
+import { setFocusPrefs, useFocusPrefs } from "./focus/focus-prefs";
 import { GraphView } from "./graph-view";
 import { Bar, IconButton, Menu, Shortcut, nf, useMenu, type MenuItem } from "./ui";
 import type { TreeNote } from "./api";
@@ -247,6 +248,8 @@ function ViewHeader({ gi, tab, view }: { gi: number; tab?: Tab; view: View }) {
   const actions = useWorkspaceActions();
   const w = useWorkspaceSelector((s) => ({ tree: s.tree, layout: s.layout, title: viewTitle(s, view) }), shallowEqual);
   const more = useMenu();
+  const widthMenu = useMenu();
+  const { noteWidth, fullWidth } = useFocusPrefs();
   const moreButton = useRef<HTMLButtonElement>(null);
   const [moving, setMoving] = useState(false);
   // Name and path only: the header does not follow the note's text.
@@ -332,6 +335,24 @@ function ViewHeader({ gi, tab, view }: { gi: number; tab?: Tab; view: View }) {
       {/* collab-editor */}
       {view.type === "note" && !canvas && <Presence noteId={view.id} />}
       {/* end collab-editor */}
+      {view.type === "note" && !canvas && (
+        <>
+          <IconButton label="Note width" aria-haspopup="menu" aria-expanded={!!widthMenu.anchor} onClick={(e) => widthMenu.openBelow(e.currentTarget)}>
+            <StretchHorizontal />
+          </IconButton>
+          {widthMenu.anchor && (
+            <Menu anchor={widthMenu.anchor} label="Note width" onClose={widthMenu.close} items={[
+              ...[
+                { label: "Standard", width: 46 },
+                { label: "Wide", width: 64 },
+                { label: "Extra wide", width: 80 },
+              ].map(({ label, width }) => ({ label, checked: !fullWidth && noteWidth === width, onSelect: () => setFocusPrefs({ noteWidth: width, fullWidth: false }) })),
+              { label: "Full width", checked: fullWidth, onSelect: () => setFocusPrefs({ fullWidth: true }) },
+              ...(!fullWidth && ![46, 64, 80].includes(noteWidth) ? [{ label: `Custom (${noteWidth} rem)`, checked: true, onSelect: () => {} }] : []),
+            ]} />
+          )}
+        </>
+      )}
       {view.type === "note" && !canvas && (
         <IconButton
           label={view.mode === "edit" ? "Switch to reading view" : "Switch to editing view"}
@@ -458,6 +479,7 @@ const sameForMode = (mode: "edit" | "read") => (a: CachedNote | undefined, b: Ca
   a === b || (sameNoteMeta(a, b) && a!.rev === b!.rev && (mode === "edit" || a!.content === b!.content));
 
 function NoteView({ id, mode, gi, focused, onClose }: { id: string; mode: "edit" | "read"; gi: number; focused: boolean; onClose: () => void }) {
+  const { noteWidth, fullWidth } = useFocusPrefs();
   const actions = useWorkspaceActions();
   const note = useWorkspaceSelector((s) => s.notes[id], sameForMode(mode));
   const w = useWorkspaceSelector(
@@ -524,7 +546,7 @@ function NoteView({ id, mode, gi, focused, onClose }: { id: string; mode: "edit"
   }
   if (!note) return <NoteSkeleton />;
   return (
-    <div className="mx-auto w-full max-w-[46rem] px-5 pb-16 pt-6 md:px-12 md:pt-12">
+    <div className="mx-auto w-full px-5 pb-16 pt-6 md:px-12 md:pt-12" style={{ maxWidth: fullWidth ? "none" : `${noteWidth}rem` }}>
       <InlineTitle
         key={note.name}
         id={note.id}
@@ -594,8 +616,9 @@ function NoteMeta({ path, createdAt }: { path: string; createdAt: string }) {
 
 /** Placeholder laid out like NoteView: same padding, a title line and 28px text lines, so nothing moves when the note arrives. */
 function NoteSkeleton({ label = "Loading note…" }: { label?: string }) {
+  const { noteWidth, fullWidth } = useFocusPrefs();
   return (
-    <div className="mx-auto w-full max-w-[46rem] px-5 pb-16 pt-6 md:px-12 md:pt-12" role="status" aria-busy="true">
+    <div className="mx-auto w-full px-5 pb-16 pt-6 md:px-12 md:pt-12" style={{ maxWidth: fullWidth ? "none" : `${noteWidth}rem` }} role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
       <div className="mb-3 flex h-9 items-center md:h-[46px]">
         <Bar w="45%" h={30} />

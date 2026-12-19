@@ -12,10 +12,12 @@ export type FocusPrefs = {
   focus: boolean;
   /** The caret's line stays in the middle of the screen while typing. */
   typewriter: boolean;
+  noteWidth: number;
+  fullWidth: boolean;
 };
 
 const KEY = "nexus-focus";
-export const DEFAULT_FOCUS_PREFS: FocusPrefs = { focus: false, typewriter: false };
+export const DEFAULT_FOCUS_PREFS: FocusPrefs = { focus: false, typewriter: false, noteWidth: 46, fullWidth: false };
 
 let current: FocusPrefs | null = null;
 const listeners = new Set<() => void>();
@@ -23,7 +25,9 @@ const listeners = new Set<() => void>();
 export function parseFocusPrefs(raw: string | null): FocusPrefs {
   try {
     const saved = raw ? (JSON.parse(raw) as Partial<Record<keyof FocusPrefs, unknown>>) : {};
-    return { focus: saved.focus === true, typewriter: saved.typewriter === true };
+    const noteWidth = typeof saved.noteWidth === "number" && Number.isFinite(saved.noteWidth)
+      ? Math.min(140, Math.max(46, saved.noteWidth)) : 46;
+    return { focus: saved.focus === true, typewriter: saved.typewriter === true, noteWidth, fullWidth: saved.fullWidth === true };
   } catch {
     return DEFAULT_FOCUS_PREFS;
   }
@@ -46,7 +50,7 @@ export function readFocusPrefs(): FocusPrefs {
 export function setFocusPrefs(patch: Partial<FocusPrefs>) {
   const prev = readFocusPrefs();
   const next = { ...prev, ...patch };
-  if (next.focus === prev.focus && next.typewriter === prev.typewriter) return;
+  if (next.focus === prev.focus && next.typewriter === prev.typewriter && next.noteWidth === prev.noteWidth && next.fullWidth === prev.fullWidth) return;
   current = next;
   try {
     localStorage.setItem(KEY, JSON.stringify(current));

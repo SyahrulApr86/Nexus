@@ -7,8 +7,9 @@ describe("focus preferences", () => {
   it("are off unless saved as true", () => {
     expect(parseFocusPrefs(null)).toEqual(DEFAULT_FOCUS_PREFS);
     expect(parseFocusPrefs("not json")).toEqual(DEFAULT_FOCUS_PREFS);
-    expect(parseFocusPrefs(JSON.stringify({ focus: "yes", typewriter: 1 }))).toEqual({ focus: false, typewriter: false });
-    expect(parseFocusPrefs(JSON.stringify({ focus: true, typewriter: true }))).toEqual({ focus: true, typewriter: true });
+    expect(parseFocusPrefs(JSON.stringify({ focus: "yes", typewriter: 1 }))).toEqual(DEFAULT_FOCUS_PREFS);
+    expect(parseFocusPrefs(JSON.stringify({ focus: true, typewriter: true }))).toEqual({ ...DEFAULT_FOCUS_PREFS, focus: true, typewriter: true });
+    expect(parseFocusPrefs(JSON.stringify({ noteWidth: 999, fullWidth: true }))).toEqual({ ...DEFAULT_FOCUS_PREFS, noteWidth: 140, fullWidth: true });
   });
 
   it("read as the defaults on the server", () => {
