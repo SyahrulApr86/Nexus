@@ -1517,7 +1517,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
 
   const openLink = useCallback(
     async (target: string, newTab = false) => {
-      const t = newTab ? "tab" : "preview";
+      const t = newTab ? "tab" : "current";
       const hit = findNote(target);
       if (hit) return open(hit.id, t);
       const seq = ++navSeq.current;

@@ -157,7 +157,7 @@ export function Editor({ initial, label, onChange, noteNames, tagNames, exists, 
     cb.current.exists = (t) => exists(t) || !!a.lookup(t);
     cb.current.onOpenLink = (t, newTab) => {
       const file = exists(t) ? null : a.lookup(t);
-      if (file) a.open(file.path, newTab ? "tab" : "preview");
+      if (file) a.open(file.path, newTab ? "tab" : "current");
       else onOpenLink(t, newTab);
     };
   });
