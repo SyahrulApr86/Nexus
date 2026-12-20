@@ -12,7 +12,7 @@ Antarmuka berbahasa Inggris dengan tata letak Obsidian: ribbon, file explorer da
 |---|---|
 | Editor | CodeMirror 6, Literata untuk isi catatan, autocomplete `[[` dan `#tag`, autosave, mode baca |
 | Link | `[[Note]]`, `[[Note\|alias]]`, `[[Note#heading]]`, `![[embed]]`, Ctrl/Cmd+klik untuk membuka, link yang belum ada dibuat saat diklik |
-| Canvas | Buat file `.canvas` sendiri atau pilih **Insert diagram** di catatan. Preview `![[Nama.canvas]]` tampil di mode baca dan Live Preview; pilih judulnya untuk membuka editor canvas. |
+| Canvas | Buat file `.canvas` sendiri atau pilih **Insert diagram** di catatan. Tab **Cards** menyediakan kartu, koneksi dan bentuk; tab **Drawing** menyediakan alat gambar Excalidraw. Preview `![[Nama.canvas]]` tampil di note; pilih judulnya untuk membuka editor. |
 | Rename | Ganti nama atau pindah catatan otomatis memperbarui semua link yang mengarah ke catatan itu |
 | Navigasi | File explorer (keyboard: panah, Enter, F2, Delete, Shift+F10), tab dengan riwayat ←/→ per tab, split ke kanan, quick switcher, command palette |
 | Panel kanan | Linked mentions (dengan konteks baris), unlinked mentions dengan tombol Link, outgoing links, tags, outline |
@@ -33,6 +33,7 @@ Antarmuka berbahasa Inggris dengan tata letak Obsidian: ribbon, file explorer da
 - Tabel Markdown, rumus inline dan blok, serta blok Mermaid dan PlantUML tampil juga di Live Preview; masuk ke blok atau baris rumus untuk mengedit sumber Markdown.
 - Embed catatan `![[Catatan]]` dan `![[Catatan#Heading]]` saat berdiri sendiri di satu baris (maksimal 2 tingkat, siklus dicegah)
 - Embed canvas `![[Diagram.canvas]]` menampilkan ringkasan kartu dan koneksi; canvas tetap tersimpan sebagai file JSON Canvas tersendiri.
+- Gambar di tab Drawing disimpan sebagai data tambahan di file canvas yang sama; kartu dan gambar merupakan dua bidang terpisah. Aplikasi lain yang hanya mendukung JSON Canvas dapat membuka kartunya, tetapi tidak menampilkan gambar tambahan ini. Mobile menampilkan kartu dan bentuk, sementara gambar bebas dibuka di web. Preview gambar merupakan ringkasan dan tidak menampilkan seluruh gaya atau gambar tersemat.
 - Komentar `%%…%%` disembunyikan; footnote `[^1]` menggulir di dalam catatan
 - Lampiran: `![[foto.png]]`, `![[foto.png|300]]`, `![[foto.png|300x200]]`, `![alt](foto.png)`, `![alt](sub/nama%20file.png)` menjadi `<img loading="lazy">`; audio dan video menjadi pemutar dengan kontrol; PDF menjadi kartu link yang terbuka di tab baru. Target dicari seperti Obsidian: path persis dulu, lalu nama file dengan path terpendek. Lampiran yang tidak ada tampil sebagai label pudar seperti link catatan yang belum ada, tetapi tidak bisa diklik. Gambar dari situs lain `![alt](https://…)` juga tampil (Live Preview, mode baca, dan app mobile), diambil lewat server, bukan oleh browser (lihat [Gambar dari situs lain](#gambar-dari-situs-lain)). Gambar yang gagal diambil jadi link.
 

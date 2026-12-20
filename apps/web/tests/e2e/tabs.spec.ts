@@ -92,9 +92,9 @@ test("tabs drag to reorder, pin when dragged, and move to the other pane", async
 
   await tree("One").dblclick();
   await expect(tabs).toHaveCount(1);
-  await tree("Two").click({ modifiers: ["Control"] });
+  await tree("Two").click({ modifiers: ["ControlOrMeta"] });
   await expect(tabs).toHaveCount(2);
-  await tree("Three").click({ modifiers: ["Control"] });
+  await tree("Three").click({ modifiers: ["ControlOrMeta"] });
   await expect(tabs).toHaveText([/One/, /Two/, /Three/]);
 
   const one = tabs.filter({ hasText: "One" });

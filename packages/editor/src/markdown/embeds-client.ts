@@ -38,6 +38,56 @@ function say(body: HTMLElement, message: string) {
   body.classList.add("embed-note");
 }
 
+/** A lightweight, non-interactive overview of an Excalidraw scene, made only with DOM APIs. */
+function drawingPreview(value: unknown): SVGSVGElement | null {
+  if (!value || typeof value !== "object" || !("elements" in value) || !Array.isArray(value.elements)) return null;
+  const elements = value.elements.filter((e): e is Record<string, unknown> => !!e && typeof e === "object" && !e.isDeleted && [e.x, e.y, e.width, e.height].every((n) => typeof n === "number" && Number.isFinite(n))).slice(0, 5000);
+  if (!elements.length) return null;
+  const num = (n: unknown) => typeof n === "number" && Number.isFinite(n) ? n : 0;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  // Excalidraw's stored colours are chosen for a light drawing surface.
+  svg.style.background = "#fff";
+  const left = Math.min(...elements.map((e) => num(e.x)));
+  const top = Math.min(...elements.map((e) => num(e.y)));
+  const right = Math.max(...elements.map((e) => num(e.x) + Math.max(0, num(e.width))));
+  const bottom = Math.max(...elements.map((e) => num(e.y) + Math.max(0, num(e.height))));
+  svg.setAttribute("viewBox", `${left - 20} ${top - 20} ${Math.max(40, right - left + 40)} ${Math.max(40, bottom - top + 40)}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `Drawing preview with ${elements.length} elements`);
+  const color = (v: unknown, fallback: string) => typeof v === "string" && /^(#[0-9a-f]{3,8}|transparent)$/i.test(v) ? v : fallback;
+  for (const e of elements) {
+    const x = num(e.x), y = num(e.y), w = num(e.width), h = num(e.height);
+    let item: SVGElement | null = null;
+    if (e.type === "rectangle") {
+      item = document.createElementNS(ns, "rect");
+      for (const [k, v] of Object.entries({ x, y, width: w, height: h })) item.setAttribute(k, String(v));
+    } else if (e.type === "ellipse") {
+      item = document.createElementNS(ns, "ellipse");
+      for (const [k, v] of Object.entries({ cx: x + w / 2, cy: y + h / 2, rx: Math.abs(w / 2), ry: Math.abs(h / 2) })) item.setAttribute(k, String(v));
+    } else if (e.type === "diamond") {
+      item = document.createElementNS(ns, "polygon");
+      item.setAttribute("points", `${x + w / 2},${y} ${x + w},${y + h / 2} ${x + w / 2},${y + h} ${x},${y + h / 2}`);
+    } else if (["line", "arrow", "freedraw"].includes(String(e.type)) && Array.isArray(e.points)) {
+      item = document.createElementNS(ns, "polyline");
+      item.setAttribute("points", e.points.slice(0, 10000).filter((p: unknown) => Array.isArray(p) && p.length >= 2 && p.every((v: unknown) => typeof v === "number" && Number.isFinite(v))).map((p: number[]) => `${x + p[0]},${y + p[1]}`).join(" "));
+    } else if (e.type === "text" && typeof e.text === "string") {
+      item = document.createElementNS(ns, "text");
+      item.setAttribute("x", String(x));
+      item.setAttribute("y", String(y + num(e.fontSize)));
+      item.setAttribute("font-size", String(Math.max(1, num(e.fontSize))));
+      item.textContent = e.text.slice(0, 5000);
+    }
+    if (!item) continue;
+    item.setAttribute("fill", e.type === "text" ? color(e.strokeColor, "currentColor") : color(e.backgroundColor, "none"));
+    item.setAttribute("stroke", e.type === "text" ? "none" : color(e.strokeColor, "currentColor"));
+    item.setAttribute("stroke-width", String(Math.max(1, Math.min(20, num(e.strokeWidth)))));
+    if (num(e.angle)) item.setAttribute("transform", `rotate(${num(e.angle) * 180 / Math.PI} ${x + w / 2} ${y + h / 2})`);
+    svg.append(item);
+  }
+  return svg;
+}
+
 /**
  * Fill the embed placeholders that belong directly to `root` (not those inside a
  * nested embed body), then recurse into what was filled. Every write checks the
@@ -107,9 +157,18 @@ export async function hydrateEmbeds(root: HTMLElement, opts: Options): Promise<v
           return;
         }
         const { nodes, edges } = parsed.doc;
-        if (!nodes.length) {
+        const drawing = drawingPreview(parsed.doc.rest?.nexusDrawing);
+        if (!nodes.length && !drawing) {
           say(body, "Empty canvas. Open it to add your first card.");
           el.dataset.embedState = "empty";
+          return;
+        }
+        if (!nodes.length && drawing) {
+          body.classList.remove("embed-note");
+          body.classList.add("canvas-embed-preview");
+          body.replaceChildren(drawing);
+          el.dataset.embedState = "ready";
+          opts.onRendered?.(body);
           return;
         }
         const ns = "http://www.w3.org/2000/svg";
@@ -135,8 +194,14 @@ export async function hydrateEmbeds(root: HTMLElement, opts: Options): Promise<v
           svg.append(line);
         }
         for (const node of nodes) {
-          const rect = document.createElementNS(ns, "rect");
-          for (const [key, value] of Object.entries({ x: node.x, y: node.y, width: node.width, height: node.height })) rect.setAttribute(key, String(value));
+          const shape = node.type === "text" ? node.nexusShape : null;
+          const rect = document.createElementNS(ns, shape === "ellipse" ? "ellipse" : shape === "diamond" ? "polygon" : "rect");
+          const attrs = shape === "ellipse"
+            ? { cx: node.x + node.width / 2, cy: node.y + node.height / 2, rx: node.width / 2, ry: node.height / 2 }
+            : shape === "diamond"
+              ? { points: `${node.x + node.width / 2},${node.y} ${node.x + node.width},${node.y + node.height / 2} ${node.x + node.width / 2},${node.y + node.height} ${node.x},${node.y + node.height / 2}` }
+              : { x: node.x, y: node.y, width: node.width, height: node.height };
+          for (const [key, value] of Object.entries(attrs)) rect.setAttribute(key, String(value));
           rect.setAttribute("fill", node.type === "group" ? "none" : "var(--sheet, white)");
           rect.setAttribute("stroke", "currentColor");
           rect.setAttribute("rx", "8");
@@ -171,7 +236,7 @@ export async function hydrateEmbeds(root: HTMLElement, opts: Options): Promise<v
         }
         body.classList.remove("embed-note");
         body.classList.add("canvas-embed-preview");
-        body.replaceChildren(svg);
+        body.replaceChildren(svg, ...(drawing ? [drawing] : []));
         el.dataset.embedState = "ready";
         opts.onRendered?.(body);
         return;

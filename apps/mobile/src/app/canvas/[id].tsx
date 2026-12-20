@@ -207,6 +207,9 @@ function Board({ note }: { note: NoteDetail }) {
     const nid = newCanvasId();
     add({ id: nid, type: "text", text: "", ...place({ width: 260, height: 140 }) }, { kind: "text", id: nid });
   };
+  const addShape = (shape: "rectangle" | "ellipse" | "diamond") => {
+    add({ id: newCanvasId(), type: "text", text: "", nexusShape: shape, ...place({ width: 220, height: 140 }) });
+  };
   const addGroup = () => {
     const nodes = doc.nodes.filter((n) => sel.includes(n.id));
     let rect: Rect;
@@ -253,6 +256,9 @@ function Board({ note }: { note: NoteDetail }) {
                 { id: "image", title: "Image…", image: Platform.select({ ios: "photo" }) },
                 { id: "link", title: "Web link card…", image: Platform.select({ ios: "globe" }) },
                 { id: "group", title: sel.length ? "Group the selection" : "Group", image: Platform.select({ ios: "rectangle.dashed" }) },
+                { id: "rectangle", title: "Rectangle", image: Platform.select({ ios: "rectangle" }) },
+                { id: "ellipse", title: "Ellipse", image: Platform.select({ ios: "circle" }) },
+                { id: "diamond", title: "Diamond", image: Platform.select({ ios: "diamond" }) },
               ]}
               onPressAction={({ nativeEvent }) => {
                 const e = nativeEvent.event;
@@ -261,6 +267,7 @@ function Board({ note }: { note: NoteDetail }) {
                 else if (e === "image") setPicker("image");
                 else if (e === "link") setEditing({ kind: "url", id: null });
                 else if (e === "group") addGroup();
+                else if (e === "rectangle" || e === "ellipse" || e === "diamond") addShape(e);
               }}
             >
               <View style={styles.menuButton} accessible accessibilityRole="button" accessibilityLabel="Add to canvas">
@@ -277,6 +284,11 @@ function Board({ note }: { note: NoteDetail }) {
     <View style={[styles.root, { backgroundColor: colors.sheet }]}>
       {header}
       <SaveStatus state={saveState} folder={parentOf(note.path)} noteId={note.id} />
+      {doc.rest?.nexusDrawing ? (
+        <View style={[styles.banner, { backgroundColor: colors.raised, borderColor: colors.hairline }]}>
+          <Text variant="label" tone="slate">This canvas also contains a drawing. Open it on the web to view or edit the drawing.</Text>
+        </View>
+      ) : null}
       {remoteBroken ? (
         <View style={[styles.banner, { backgroundColor: colors.raised, borderColor: colors.negative }]} accessibilityRole="alert">
           <Text variant="label" tone="negative">

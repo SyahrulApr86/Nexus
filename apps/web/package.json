@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/excalidraw-assets.mjs && next dev",
+    "build": "node scripts/excalidraw-assets.mjs && next build",
     "start": "next start",
     "collab:build": "node collab/build.mjs",
     "collab:dev": "node collab/build.mjs && node --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local --env-file-if-exists=.env --env-file-if-exists=.env.local build/collab/server.mjs",
@@ -31,6 +31,7 @@
     "@codemirror/search": "^6.7.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
+    "@excalidraw/excalidraw": "0.18.1",
     "@joplin/turndown-plugin-gfm": "1.0.71",
     "@lezer/highlight": "^1.2.5",
     "@modelcontextprotocol/server": "2.4.0",

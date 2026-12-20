@@ -106,7 +106,7 @@ function excerpt(text: string) {
 }
 
 function nameOf(n: CanvasNode) {
-  if (n.type === "text") return excerpt(n.text);
+  if (n.type === "text") return n.text.trim() ? excerpt(n.text) : typeof n.nexusShape === "string" ? n.nexusShape : excerpt(n.text);
   if (n.type === "file") return isCanvasPath(n.file) ? canvasTitle(basename(n.file)) : fileLabel(n.file);
   if (n.type === "link") {
     try {
@@ -119,7 +119,7 @@ function nameOf(n: CanvasNode) {
 }
 
 function kindOf(n: CanvasNode) {
-  if (n.type === "text") return "Text card";
+  if (n.type === "text") return ["rectangle", "ellipse", "diamond"].includes(String(n.nexusShape)) ? "Shape" : "Text card";
   if (n.type === "file") return /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(n.file) ? "Image card" : "Note card";
   if (n.type === "link") return "Web link card";
   return "Group";
@@ -369,6 +369,10 @@ export function CanvasBoard({
     (at?: Point) => addNode({ id: newCanvasId(), type: "text", text: "", ...placeAt(at ?? viewCenter(), { width: 260, height: 140 }) }, true),
     [addNode, placeAt, viewCenter],
   );
+
+  const addShape = useCallback((shape: "rectangle" | "ellipse" | "diamond") => {
+    addNode({ id: newCanvasId(), type: "text", text: "", nexusShape: shape, ...placeAt(viewCenter(), { width: 220, height: 140 }) });
+  }, [addNode, placeAt, viewCenter]);
 
   const addLink = useCallback(
     async (at?: Point) => {
@@ -1164,6 +1168,7 @@ export function CanvasBoard({
         onAddNote={() => setPicker(viewCenter())}
         onAddLink={() => void addLink()}
         onAddGroup={() => addGroup()}
+        onAddShape={addShape}
         onZoomIn={() => zoomAt(1.2)}
         onZoomOut={() => zoomAt(1 / 1.2)}
         onZoomReset={() => zoomAt(1 / viewRef.current.zoom)}
@@ -1271,6 +1276,7 @@ function CanvasCard({
   onDone: (refocus: boolean) => void;
 }) {
   const group = node.type === "group";
+  const shape = node.type === "text" && (node.nexusShape === "rectangle" || node.nexusShape === "ellipse" || node.nexusShape === "diamond") ? node.nexusShape : null;
   const label = `${kind}: ${name}`;
   const onText = useCallback((text: string) => dispatch({ type: "updateNode", id: node.id, patch: { text }, coalesce: "text" }), [dispatch, node.id]);
   return (
@@ -1282,15 +1288,16 @@ function CanvasCard({
       aria-label={selected ? `${label}, selected` : label}
       data-selected={selected || undefined}
       data-type={node.type}
-      className={`canvas-node absolute ${group ? "canvas-group" : "canvas-card"} ${editing ? "is-editing" : ""}`}
+      className={`canvas-node absolute ${group ? "canvas-group" : "canvas-card"} ${shape ? "canvas-shape" : ""} ${editing ? "is-editing" : ""}`}
       style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: z, ...colorVars(node.color) }}
     >
       {group && <GroupBackdrop node={node} />}
+      {shape && <svg aria-hidden="true" className="canvas-shape-outline" viewBox="0 0 100 100" preserveAspectRatio="none">{shape === "ellipse" ? <ellipse cx="50" cy="50" rx="49" ry="49" /> : shape === "diamond" ? <polygon points="50,1 99,50 50,99 1,50" /> : <rect x="1" y="1" width="98" height="98" rx="3" />}</svg>}
       {group ? (
         <GroupLabel label={node.label ?? ""} editing={editing} onCommit={(v) => dispatch({ type: "updateNode", id: node.id, patch: { label: v || undefined } })} onDone={onDone} />
       ) : (
         <div className="canvas-card-body">
-          {node.type === "text" && <TextCardBody text={node.text} editing={editing} label={`Text card, ${name}`} onChange={onText} />}
+          {node.type === "text" && (shape && !editing && !node.text.trim() ? null : <TextCardBody text={node.text} editing={editing} label={`${shape ? "Shape" : "Text card"}, ${name}`} onChange={onText} />)}
           {node.type === "file" && <FileCardBody file={node.file} selfId={selfId} />}
           {node.type === "link" && <LinkCardBody url={node.url} />}
         </div>

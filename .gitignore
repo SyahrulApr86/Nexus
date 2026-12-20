@@ -26,6 +26,7 @@ apps/web/out/
 # production
 /build
 apps/web/build/
+apps/web/public/excalidraw-assets/
 
 # misc
 .DS_Store

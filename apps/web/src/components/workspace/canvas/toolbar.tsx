@@ -1,6 +1,6 @@
 "use client";
 
-import { FilePlus2, Globe, Group, ListTree, Maximize, Minus, Plus, Redo2, StickyNote, Undo2 } from "lucide-react";
+import { Circle, Diamond, FilePlus2, Globe, Group, ListTree, Maximize, Minus, Plus, Redo2, Square, StickyNote, Undo2 } from "lucide-react";
 import { IconButton, Menu, useMenu } from "../ui";
 
 /**
@@ -18,6 +18,7 @@ export function CanvasToolbar(p: {
   onAddNote: () => void;
   onAddLink: () => void;
   onAddGroup: () => void;
+  onAddShape: (shape: "rectangle" | "ellipse" | "diamond") => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
@@ -33,7 +34,7 @@ export function CanvasToolbar(p: {
       data-canvas-ui
       role="toolbar"
       aria-label="Canvas tools"
-      className={`absolute bottom-3 left-1/2 z-20 ${p.shifted ? "md:left-[calc(50%-160px)]" : ""} flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 rounded-lg border border-mist bg-raised p-1 shadow-[var(--shadow-float)] pb-[max(4px,env(safe-area-inset-bottom))] md:pb-1`}
+      className={`absolute bottom-3 left-1/2 z-20 ${p.shifted ? "md:left-[calc(50%-160px)]" : ""} flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-lg border border-mist bg-raised p-1 shadow-[var(--shadow-float)] pb-[max(4px,env(safe-area-inset-bottom))] md:pb-1`}
     >
       <div className="hidden items-center gap-0.5 md:flex">
         <IconButton label="Add text card" onClick={p.onAddText}>
@@ -48,6 +49,9 @@ export function CanvasToolbar(p: {
         <IconButton label="Add group" onClick={p.onAddGroup}>
           <Group />
         </IconButton>
+        <IconButton label="Add rectangle" onClick={() => p.onAddShape("rectangle")}><Square /></IconButton>
+        <IconButton label="Add ellipse" onClick={() => p.onAddShape("ellipse")}><Circle /></IconButton>
+        <IconButton label="Add diamond" onClick={() => p.onAddShape("diamond")}><Diamond /></IconButton>
       </div>
       <button
         type="button"
@@ -98,6 +102,9 @@ export function CanvasToolbar(p: {
             { label: "Note card…", onSelect: p.onAddNote },
             { label: "Web link card…", onSelect: p.onAddLink },
             { label: "Group", onSelect: p.onAddGroup },
+            { label: "Rectangle", onSelect: () => p.onAddShape("rectangle") },
+            { label: "Ellipse", onSelect: () => p.onAddShape("ellipse") },
+            { label: "Diamond", onSelect: () => p.onAddShape("diamond") },
           ]}
         />
       )}

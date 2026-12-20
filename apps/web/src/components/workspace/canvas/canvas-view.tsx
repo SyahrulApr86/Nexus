@@ -1,12 +1,30 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { FileWarning } from "lucide-react";
-import { canvasTitle, parseCanvas } from "@/lib/canvas";
+import { canvasTitle, parseCanvas, serializeCanvas } from "@/lib/canvas";
+import { LIMITS } from "@nexus/core/api-types";
 import { Editor } from "../editor";
 import { sameNoteMeta, shallowEqual, useWorkspaceActions, useWorkspaceSelector, type CachedNote } from "../store";
 import { Bar } from "../ui";
 import { CanvasBoard } from "./board";
+
+const DrawingEditor = dynamic(async () => {
+  // Excalidraw's fonts and lazy chunks are served by Nexus, never from a third party.
+  (window as Window & { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH = "/excalidraw-assets/";
+  return (await import("./drawing-editor")).default;
+}, { ssr: false, loading: () => <p className="p-6 text-muted">Loading drawing tools…</p> });
+
+class DrawingErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed
+      ? <p role="alert" className="p-6 text-negative">The drawing could not be opened. Your canvas file has not been changed; switch to Cards or reload to try again.</p>
+      : this.props.children;
+  }
+}
 
 /** Re-render only when the server text replaced the note (a new rev) or it was renamed, never on our own saves. */
 const sameRev = (a: CachedNote | undefined, b: CachedNote | undefined) => a === b || (sameNoteMeta(a, b) && a!.rev === b!.rev);
@@ -23,6 +41,9 @@ export function CanvasView({ id, focused, onClose }: { id: string; focused: bool
     shallowEqual,
   );
   const [asText, setAsText] = useState(false);
+  const [editorMode, setEditorMode] = useState<"cards" | "drawing">("cards");
+  const [drawingTooLarge, setDrawingTooLarge] = useState(false);
+  const tabsId = useId();
   const host = useRef<HTMLDivElement>(null);
   const ready = !!note;
   const { peekFocusRequest, clearFocusRequest } = actions;
@@ -41,6 +62,20 @@ export function CanvasView({ id, focused, onClose }: { id: string; focused: bool
   const content = note ? w.liveContent(id) : "";
   // This view re-renders on a new server version (rev), not on our own edits, so this parses rarely.
   const parsed = note && !asText ? parseCanvas(content) : null;
+
+  const { liveContent } = w;
+  const saveDrawing = useCallback((drawing: unknown): boolean => {
+    const current = parseCanvas(liveContent(id));
+    if (!current.ok) return false;
+    const next = serializeCanvas({ ...current.doc, rest: { ...current.doc.rest, nexusDrawing: drawing } });
+    if (new TextEncoder().encode(next).length > LIMITS.noteBytes) {
+      setDrawingTooLarge(true);
+      return false;
+    }
+    setDrawingTooLarge(false);
+    actions.onChange(id, next);
+    return true;
+  }, [actions, id, liveContent]);
 
   if (w.error && !note) {
     const gone = w.error.status === 404;
@@ -120,13 +155,24 @@ export function CanvasView({ id, focused, onClose }: { id: string; focused: bool
       <h1 className="sr-only" translate="no">
         {canvasTitle(note.name)}
       </h1>
-      <CanvasBoard
-        key={`${note.id}:${note.rev}`}
-        noteId={note.id}
-        name={note.name}
-        initial={parsed.doc}
-        onSave={(json) => actions.onChange(note.id, json)}
-      />
+      <div className="flex shrink-0 gap-1 border-b border-border px-3 py-1" role="tablist" aria-label="Canvas editor" onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        if (drawingTooLarge) return;
+        event.preventDefault();
+        const next = editorMode === "cards" ? "drawing" : "cards";
+        setEditorMode(next);
+        document.getElementById(`${tabsId}-${next}`)?.focus();
+      }}>
+        <button id={`${tabsId}-cards`} type="button" role="tab" aria-controls={`${tabsId}-cards-panel`} tabIndex={editorMode === "cards" ? 0 : -1} aria-selected={editorMode === "cards"} disabled={drawingTooLarge} onClick={() => setEditorMode("cards")} className={`rounded px-3 py-1 text-[13px] disabled:opacity-50 ${editorMode === "cards" ? "bg-hover font-medium text-fg" : "text-muted hover:bg-hover"}`}>Cards</button>
+        <button id={`${tabsId}-drawing`} type="button" role="tab" aria-controls={`${tabsId}-drawing-panel`} tabIndex={editorMode === "drawing" ? 0 : -1} aria-selected={editorMode === "drawing"} onClick={() => setEditorMode("drawing")} className={`rounded px-3 py-1 text-[13px] ${editorMode === "drawing" ? "bg-hover font-medium text-fg" : "text-muted hover:bg-hover"}`}>Drawing</button>
+      </div>
+      {drawingTooLarge && <p role="alert" className="border-b border-border px-4 py-2 text-sm text-negative">This drawing is too large to save. Remove or reduce images before leaving the drawing.</p>}
+      <div role="tabpanel" id={`${tabsId}-cards-panel`} aria-labelledby={`${tabsId}-cards`} hidden={editorMode !== "cards"} className={editorMode === "cards" ? "flex min-h-0 flex-1 flex-col" : ""}>
+        {editorMode === "cards" && <CanvasBoard key={`${note.id}:${note.rev}`} noteId={note.id} name={note.name} initial={parsed.doc} onSave={(json) => actions.onChange(note.id, json)} />}
+      </div>
+      <div role="tabpanel" id={`${tabsId}-drawing-panel`} aria-labelledby={`${tabsId}-drawing`} hidden={editorMode !== "drawing"} className={editorMode === "drawing" ? "flex min-h-0 flex-1 flex-col" : ""}>
+        {editorMode === "drawing" && <DrawingErrorBoundary key={`${note.id}:${note.rev}`}><DrawingEditor initial={parsed.doc.rest?.nexusDrawing} onSave={saveDrawing} /></DrawingErrorBoundary>}
+      </div>
     </div>
   );
 }

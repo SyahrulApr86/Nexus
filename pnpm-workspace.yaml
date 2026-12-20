@@ -31,6 +31,11 @@ trustPolicyExclude:
 # Security floors for transitive dependencies (pnpm audit, high): mermaid's dompurify.
 overrides:
   dompurify: '>=3.5.0'
+  'nanoid@<4': '>=3.3.18 <4'
+  'nanoid@>=4 <5': '>=5.1.16 <6'
+  # The older parser pinned by the drawing converter lacks package provenance. Use the
+  # parser already used by Nexus's Mermaid renderer and exercise conversion in CI.
+  '@excalidraw/mermaid-to-excalidraw>@mermaid-js/parser': 2.0.1
   # The Expo CLI's cross-spawn (apps/mobile); it also reaches the web graph through drizzle-orm's
   # optional expo-sqlite peer, which pnpm resolves from the workspace.
   cross-spawn: '>=7.1.1 <8'

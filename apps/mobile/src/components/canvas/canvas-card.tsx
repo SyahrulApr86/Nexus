@@ -3,6 +3,7 @@ import { Image } from "expo-image";
 import { FileText, FileWarning, Globe, LayoutDashboard } from "lucide-react-native";
 import { memo } from "react";
 import { StyleSheet, View } from "react-native";
+import Svg, { Ellipse, Polygon, Rect as SvgRect } from "react-native-svg";
 import {
   GestureDetector,
   useCompetingGestures,
@@ -52,6 +53,7 @@ export const CanvasCard = memo(function CanvasCard({ node, selected, noteId, ser
   const { colors, scheme } = useTheme();
   const tint = canvasColor(node.color, scheme, colors.sheet);
   const group = node.type === "group";
+  const shape = node.type === "text" && (node.nexusShape === "rectangle" || node.nexusShape === "ellipse" || node.nexusShape === "diamond") ? node.nexusShape : null;
 
   const tap = useTapGesture({ runOnJS: true, maxDistance: 10, onActivate: () => handlers.onTap(node.id) });
   const double = useTapGesture({ runOnJS: true, numberOfTaps: 2, maxDistance: 16, onActivate: () => handlers.onEdit(node.id) });
@@ -93,11 +95,14 @@ export const CanvasCard = memo(function CanvasCard({ node, selected, noteId, ser
             group ? styles.group : null,
             {
               borderColor: selected ? colors.accent : edge,
-              borderWidth: selected ? 2 : 1,
-              backgroundColor: group ? (tint?.wash ?? "transparent") : (tint?.wash ?? colors.raised),
+              borderWidth: selected ? 2 : shape ? 0 : 1,
+              backgroundColor: shape ? "transparent" : group ? (tint?.wash ?? "transparent") : (tint?.wash ?? colors.raised),
             },
           ]}
         >
+          {shape ? <Svg style={StyleSheet.absoluteFill} viewBox="0 0 100 100" preserveAspectRatio="none" pointerEvents="none">
+            {shape === "ellipse" ? <Ellipse cx="50" cy="50" rx="49" ry="49" fill={tint?.wash ?? colors.raised} stroke={edge} /> : shape === "diamond" ? <Polygon points="50,1 99,50 50,99 1,50" fill={tint?.wash ?? colors.raised} stroke={edge} /> : <SvgRect x="1" y="1" width="98" height="98" rx="3" fill={tint?.wash ?? colors.raised} stroke={edge} />}
+          </Svg> : null}
           {node.type === "text" ? (
             <View style={styles.pad}>
               <MarkdownLite text={node.text} />
@@ -130,7 +135,7 @@ export const CanvasCard = memo(function CanvasCard({ node, selected, noteId, ser
 });
 
 function describe(n: CanvasNode) {
-  if (n.type === "text") return `Text card: ${n.text.slice(0, 120) || "empty"}`;
+  if (n.type === "text") return `${typeof n.nexusShape === "string" ? "Shape" : "Text card"}: ${n.text.slice(0, 120) || (typeof n.nexusShape === "string" ? n.nexusShape : "empty")}`;
   if (n.type === "file") return `${CANVAS_IMAGE.test(n.file) ? "Image" : "Note"} card: ${n.file}`;
   if (n.type === "link") return `Web page card: ${n.url}`;
   return `Group${n.label ? `: ${n.label}` : ""}`;
