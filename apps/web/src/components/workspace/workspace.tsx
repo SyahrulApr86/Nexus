@@ -663,7 +663,7 @@ function Shell() {
       const c = dailyConfig();
       const from = (note && dailyDate(note.path, c)) || startOfDay(new Date());
       const hit = adjacentDaily(treeNotesRef.current, c, from, dir);
-      if (hit) a.open(hit.note.id, "current", "edit", { focus: "editor" });
+      if (hit) a.open(hit.note.id, "preview", "edit", { focus: "editor" });
       else a.notify(dir < 0 ? "No earlier daily note" : "No later daily note");
     },
     [a, note],
@@ -898,7 +898,7 @@ function Shell() {
           mode={w.palette}
           notes={w.treeNotes}
           commands={commands}
-          onOpen={(id, newTab) => a.open(id, newTab ? "tab" : "current", "edit", { focus: "editor" })}
+          onOpen={(id, newTab) => a.open(id, newTab ? "tab" : "preview", "edit", { focus: "editor" })}
           onCreate={(name) => a.createAndOpen(name)}
           onClose={() => a.setPalette(null)}
         />

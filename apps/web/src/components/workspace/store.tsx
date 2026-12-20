@@ -58,17 +58,17 @@ import type { RefreshPlan } from "@/lib/live/change"; // live-sync
 export type NoteMode = "edit" | "read";
 export type View = { type: "note"; id: string; mode: NoteMode } | { type: "graph" } | { type: "empty" }
   | AttachmentView /* attachments-ui */;
-export type Tab = { key: string; history: View[]; index: number };
+export type Tab = { key: string; history: View[]; index: number; preview?: boolean };
 export type Group = { key: string; tabs: Tab[]; active: number };
 export type Layout = { groups: Group[]; focus: number };
-export type OpenTarget = "current" | "tab" | "split";
+export type OpenTarget = "preview" | "current" | "tab" | "split";
 
 let seq = 0;
 const uid = () => `${Date.now().toString(36)}${(seq++).toString(36)}`;
 export const currentView = (t: Tab): View => t.history[t.index];
 const sameView = (a: View, b: View) => a.type === b.type && (a.type !== "note" || (b.type === "note" && a.id === b.id))
   /* attachments-ui */ && (a.type !== "attachment" || (b.type === "attachment" && a.path === b.path));
-const newTab = (view: View): Tab => ({ key: uid(), history: [view], index: 0 });
+const newTab = (view: View, preview = false): Tab => ({ key: uid(), history: [view], index: 0, ...(preview ? { preview: true } : {}) });
 const newGroup = (tabs: Tab[] = []): Group => ({ key: uid(), tabs, active: 0 });
 const HISTORY_CAP = 60;
 
@@ -84,6 +84,9 @@ type Action =
   | { type: "activate"; group: number; tab: number }
   | { type: "close"; group: number; tab: number }
   | { type: "closeOthers"; group: number; tab: number }
+  | { type: "keepTab"; group: number; tab: number }
+  | { type: "keepView"; view: View }
+  | { type: "moveTab"; group: number; tab: number; toGroup: number; toIndex: number }
   | { type: "history"; delta: -1 | 1 }
   | { type: "mode"; mode?: NoteMode }
   | { type: "focus"; group: number }
@@ -135,13 +138,42 @@ function layoutReducer(state: Layout, a: Action): Layout {
         // "Open to the right" always lands in the rightmost pane.
         const gi = s.groups.length - 1;
         const g = s.groups[gi];
-        g.tabs.push(newTab(a.view));
-        g.active = g.tabs.length - 1;
+        const open = a.view.type === "empty" ? -1 : g.tabs.findIndex((t) => sameView(currentView(t), a.view));
+        if (open !== -1) {
+          g.active = open;
+          if (g.tabs[open].preview) g.tabs[open] = { ...g.tabs[open], preview: false };
+        } else {
+          g.tabs.push(newTab(a.view));
+          g.active = g.tabs.length - 1;
+        }
         return { ...s, focus: gi };
       }
       if (!s.groups.length) s.groups.push(newGroup());
       const gi = Math.min(s.focus, s.groups.length - 1);
       const g = s.groups[gi];
+      const open = a.view.type === "empty" ? -1 : g.tabs.findIndex((t) => sameView(currentView(t), a.view));
+      if (open !== -1) {
+        g.active = open;
+        // Asking for a persistent tab pins a preview one; a plain open keeps its state.
+        if (a.target === "tab" && g.tabs[open].preview) g.tabs[open] = { ...g.tabs[open], preview: false };
+        return { ...s, focus: gi };
+      }
+      if (a.target === "preview") {
+        const previewIndex = g.tabs.findIndex((t) => t.preview);
+        if (previewIndex !== -1) {
+          g.tabs[previewIndex] = { ...pushView(g.tabs[previewIndex], a.view), preview: true };
+          g.active = previewIndex;
+          return { ...s, focus: gi };
+        }
+        const cur = g.tabs[g.active];
+        if (cur && currentView(cur).type === "empty") {
+          g.tabs[g.active] = { ...pushView(cur, a.view), preview: true };
+          return { ...s, focus: gi };
+        }
+        g.tabs.push(newTab(a.view, true));
+        g.active = g.tabs.length - 1;
+        return { ...s, focus: gi };
+      }
       const cur = g.tabs[g.active];
       if (!cur) {
         g.tabs = [newTab(a.view)];
@@ -182,6 +214,51 @@ function layoutReducer(state: Layout, a: Action): Layout {
       g.tabs = [g.tabs[a.tab]];
       g.active = 0;
       return { ...s, focus: a.group };
+    }
+    case "keepTab": {
+      const t = state.groups[a.group]?.tabs[a.tab];
+      if (!t?.preview) return state;
+      const s = clone(state);
+      s.groups[a.group].tabs[a.tab] = { ...s.groups[a.group].tabs[a.tab], preview: false };
+      return s;
+    }
+    case "keepView": {
+      if (!state.groups.some((g) => g.tabs.some((t) => t.preview && sameView(currentView(t), a.view)))) return state;
+      const s = clone(state);
+      for (const g of s.groups)
+        g.tabs = g.tabs.map((t) => (t.preview && sameView(currentView(t), a.view) ? { ...t, preview: false } : t));
+      return s;
+    }
+    case "moveTab": {
+      const from = state.groups[a.group];
+      const to = state.groups[a.toGroup];
+      const moving = from?.tabs[a.tab];
+      if (!from || !to || !moving) return state;
+      if (a.group === a.toGroup && a.toIndex === a.tab) {
+        if (!moving.preview) return state;
+        const s = clone(state);
+        s.groups[a.group].tabs[a.tab] = { ...s.groups[a.group].tabs[a.tab], preview: false };
+        return s;
+      }
+      const s = clone(state);
+      const src = s.groups[a.group];
+      const dst = s.groups[a.toGroup];
+      const moved: Tab = { ...src.tabs[a.tab], preview: false };
+      src.tabs.splice(a.tab, 1);
+      const insertAt = Math.min(Math.max(0, a.toIndex), dst.tabs.length);
+      dst.tabs.splice(insertAt, 0, moved);
+      dst.active = insertAt;
+      if (a.group !== a.toGroup) {
+        if (a.tab < src.active || src.active >= src.tabs.length) src.active = Math.max(0, src.active - 1);
+        if (!src.tabs.length && s.groups.length > 1) {
+          s.groups.splice(a.group, 1);
+          const dest = s.groups.indexOf(dst);
+          return { ...s, focus: Math.max(0, dest) };
+        }
+      } else {
+        src.active = insertAt;
+      }
+      return { ...s, focus: s.groups.indexOf(dst) };
     }
     case "history": {
       const s = clone(state);
@@ -559,6 +636,12 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
     treeRef.current = tree;
     drawerRef.current = drawer;
   });
+
+  /** A preview tab showing this view becomes persistent as soon as the user changes it. */
+  const keepPreviewView = useCallback((view: View) => {
+    if (!layoutRef.current.groups.some((g) => g.tabs.some((t) => t.preview && sameView(currentView(t), view)))) return;
+    dispatch({ type: "keepView", view });
+  }, []);
 
   const setSave = useCallback((next: SaveState) => {
     saveRef.current = next;
@@ -1002,6 +1085,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
    */
   const onChange = useCallback(
     (id: string, content: string) => {
+      keepPreviewView({ type: "note", id, mode: "edit" });
       live.current.set(id, content);
       if (deleted.current.has(id)) return;
       /* collab-editor: a live note's text goes into the shared document; only the views follow here */
@@ -1033,7 +1117,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
         else publishTimers.current.set(id, setTimeout(() => publish(id), wait));
       }
     },
-    [schedule, publish, setSave],
+    [schedule, publish, setSave, keepPreviewView],
   );
 
   /* collab-editor: the store is the collab sessions' host (collab/session.ts) */
@@ -1202,7 +1286,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
   }, []);
 
   const openView = useCallback(
-    (view: View, target: OpenTarget = "current") => {
+    (view: View, target: OpenTarget = "preview") => {
       navSeq.current++;
       setDrawer(null);
       startTransition(() => dispatch({ type: "open", view, target: narrowTarget(target) }));
@@ -1216,7 +1300,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
    * `focus` moves keyboard focus into the note once it has mounted.
    */
   const open = useCallback(
-    async (id: string, target: OpenTarget = "current", mode: NoteMode = "edit", opts?: { focus?: FocusRequest["target"] }) => {
+    async (id: string, target: OpenTarget = "preview", mode: NoteMode = "edit", opts?: { focus?: FocusRequest["target"] }) => {
       navSeq.current++;
       recordRecentNote(id);
       const fromDrawer = drawerRef.current !== null;
@@ -1256,6 +1340,14 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
     [flush],
   );
   const closeOthers = useCallback((group: number, tab: number) => dispatch({ type: "closeOthers", group, tab }), []);
+  const keepTab = useCallback((group: number, tab: number) => dispatch({ type: "keepTab", group, tab }), []);
+  const moveTab = useCallback(
+    (group: number, tab: number, toGroup: number, toIndex: number) => {
+      navSeq.current++;
+      dispatch({ type: "moveTab", group, tab, toGroup, toIndex });
+    },
+    [],
+  );
   const splitTab = useCallback(
     (group: number, tab: number) => {
       const t = layoutRef.current.groups[group]?.tabs[tab];
@@ -1407,7 +1499,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
   /* ---------------- note actions ---------------- */
 
   const createAndOpen = useCallback(
-    async (path: string, content = "", target: OpenTarget = "current", focus: FocusRequest["target"] = "editor") => {
+    async (path: string, content = "", target: OpenTarget = "tab", focus: FocusRequest["target"] = "editor") => {
       const seq = ++navSeq.current;
       try {
         const n = await api.create(path, content);
@@ -1425,7 +1517,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
 
   const openLink = useCallback(
     async (target: string, newTab = false) => {
-      const t = newTab ? "tab" : "current";
+      const t = newTab ? "tab" : "preview";
       const hit = findNote(target);
       if (hit) return open(hit.id, t);
       const seq = ++navSeq.current;
@@ -1449,7 +1541,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       const at = (name: string) => (folder ? `${folder}/${name}` : name);
       let name = "Untitled";
       for (let i = 1; taken.has(at(name).toLowerCase()); i++) name = `Untitled ${i}`;
-      await createAndOpen(at(name), "", "current", "title");
+      await createAndOpen(at(name), "", "tab", "title");
     },
     [createAndOpen],
   );
@@ -1475,7 +1567,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
           else if (t.problem) notify(t.problem);
         }
         /* end templates-properties */
-        if (seq === navSeq.current) await open(res.id, "current", "edit", { focus: "editor" });
+        if (seq === navSeq.current) await open(res.id, "preview", "edit", { focus: "editor" });
       } catch (e) {
         fail(e);
       }
@@ -1595,6 +1687,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
         // Other notes may have had their links rewritten. The tag pane lists notes by name.
         revalidateCached();
         const text = serverText.current.get(n.id);
+        keepPreviewView({ type: "note", id: n.id, mode: "edit" });
         bumpSignals(true, text === undefined || signals(text).tags !== "");
         if (res.updatedLinks)
           notify(`Renamed. Updated links in ${res.updatedLinks} ${res.updatedLinks === 1 ? "note" : "notes"}`);
@@ -1605,7 +1698,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
         return false;
       }
     },
-    [dialog, flushAll, rebaseHeld, resumeHeld, refreshTree, revalidateCached, notify, fail, bumpSignals],
+    [dialog, flushAll, rebaseHeld, resumeHeld, refreshTree, revalidateCached, notify, fail, bumpSignals, keepPreviewView],
   );
 
   const forget = useCallback((ids: string[]) => {
@@ -1694,7 +1787,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       const shown = stuckToasts.current.get(id);
       stuckToasts.current.delete(id);
       if (shown !== undefined) dismissToast(shown);
-      const n = await createAndOpen(path, content, "current", "editor");
+      const n = await createAndOpen(path, content, "tab", "editor");
       if (!n) {
         // createAndOpen showed why. Keep the draft and offer "Save as new note" again.
         if (gone.current.has(id) && !stuckToasts.current.has(id)) stuckToasts.current.set(id, goneToastRef.current(id));
@@ -2181,6 +2274,8 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
       focusGroup: focusGroupAt,
       closeTab,
       closeOthers,
+      keepTab,
+      moveTab,
       splitTab,
       cycleTab,
       onChange,
@@ -2225,6 +2320,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
     }),
     [
       open, openView, openLink, openTag, back, forward, setMode, activate, focusGroupAt, closeTab, closeOthers,
+      keepTab, moveTab,
       splitTab, cycleTab, onChange, flush, loadNote, refreshTree, createAndOpen, newNote, dailyNote, renameNote,
       rewritingLinks, deleteNote, moveNote, newFolder, renameFolder, deleteFolder, showLeft, showRight, setLeftView, setRightView,
       setSort, setExpanded, setDrawer, setSettingsOpen, searchFor, reveal, importFiles, exportVault, setTheme,

@@ -226,7 +226,7 @@ export function AttachmentsProvider({ children }: { children: ReactNode }) {
   );
 
   const open = useCallback(
-    (path: string, target: OpenTarget = "current") => actions.openView({ type: "attachment", path }, target),
+    (path: string, target: OpenTarget = "preview") => actions.openView({ type: "attachment", path }, target),
     [actions],
   );
 

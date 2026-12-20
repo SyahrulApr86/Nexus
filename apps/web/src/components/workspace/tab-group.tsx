@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type DragEvent,
   type KeyboardEvent,
   type RefObject,
 } from "react";
@@ -59,6 +60,7 @@ import { AttachmentView } from "./attachments/attachment-view";
 /* end attachments-ui */
 
 const PHONE = "(max-width: 767px)";
+const TAB_DRAG_MIME = "application/x-nexus-tab";
 const subscribePhone = (cb: () => void) => {
   const m = window.matchMedia(PHONE);
   m.addEventListener("change", cb);
@@ -95,6 +97,8 @@ function TabBar({ gi, panelId, last }: { gi: number; panelId: string; last: bool
   const listRef = useRef<HTMLDivElement>(null);
   const menu = useMenu();
   const [menuTab, setMenuTab] = useState(0);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
 
   // Wait until the tab is the selected one: view transitions can hold the commit for a few frames.
   const focusTab = (i: number, key = g.key) =>
@@ -138,9 +142,64 @@ function TabBar({ gi, panelId, last }: { gi: number; panelId: string; last: bool
   const items: MenuItem[] = [
     { label: "Close tab", shortcut: "Alt+W", onSelect: () => closeAndRefocus(menuTab) },
     { label: "Close other tabs", onSelect: () => actions.closeOthers(gi, menuTab), disabled: g.tabs.length < 2 },
+    ...(g.tabs[menuTab]?.preview ? [{ label: "Keep tab open", onSelect: () => actions.keepTab(gi, menuTab) }] : []),
+    "separator",
+    { label: "Move tab left", onSelect: () => actions.moveTab(gi, menuTab, gi, menuTab - 1), disabled: menuTab === 0 },
+    { label: "Move tab right", onSelect: () => actions.moveTab(gi, menuTab, gi, menuTab + 1), disabled: menuTab >= g.tabs.length - 1 },
+    ...layout.groups.length > 1
+      ? [
+          {
+            label: "Move to other pane",
+            onSelect: () => actions.moveTab(gi, menuTab, gi === 0 ? 1 : 0, layout.groups[gi === 0 ? 1 : 0].tabs.length),
+          },
+        ]
+      : [],
     "separator",
     { label: "Open to the right", onSelect: () => actions.splitTab(gi, menuTab) },
   ];
+
+  const dropGap = (e: DragEvent<HTMLDivElement>) => {
+    const el = (e.target as Element).closest<HTMLElement>("[data-tab-index]");
+    if (!el || !e.currentTarget.contains(el)) return g.tabs.length;
+    const i = Number(el.dataset.tabIndex);
+    const r = el.getBoundingClientRect();
+    return e.clientX < r.left + r.width / 2 ? i : i + 1;
+  };
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes(TAB_DRAG_MIME)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const gap = dropGap(e);
+    setDropIndex((prev) => (prev === gap ? prev : gap));
+  };
+  const onDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropIndex(null);
+  };
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    const raw = e.dataTransfer.getData(TAB_DRAG_MIME);
+    if (!raw) return;
+    e.preventDefault();
+    setDragging(null);
+    setDropIndex(null);
+    let source: { group: number; tab: number };
+    try {
+      source = JSON.parse(raw) as { group: number; tab: number };
+    } catch {
+      return;
+    }
+    const gap = dropGap(e);
+    const toIndex = source.group === gi ? (gap > source.tab ? gap - 1 : gap) : gap;
+    actions.moveTab(source.group, source.tab, gi, toIndex);
+  };
+  const onTabDragStart = (e: DragEvent<HTMLButtonElement>, i: number) => {
+    setDragging(i);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData(TAB_DRAG_MIME, JSON.stringify({ group: gi, tab: i }));
+  };
+  const onTabDragEnd = () => {
+    setDragging(null);
+    setDropIndex(null);
+  };
 
   // An active tab past the edge of an overflowing strip scrolls into view (only the strip moves).
   const activeKey = g.tabs[g.active]?.key;
@@ -159,12 +218,26 @@ function TabBar({ gi, panelId, last }: { gi: number; panelId: string; last: bool
   return (
     <div className="hidden h-10 shrink-0 items-stretch border-b border-border pr-1.5 md:flex pointer-coarse:h-12">
       {/* A ruled strip: tabs split by hairlines; the selected one is ink with the 1px accent line under its label. */}
-      <div ref={listRef} role="tablist" aria-label={layout.groups.length > 1 ? `Tabs, group ${gi + 1}` : "Tabs"} className="flex min-w-0 items-stretch overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div
+        ref={listRef}
+        role="tablist"
+        aria-label={layout.groups.length > 1 ? `Tabs, group ${gi + 1}` : "Tabs"}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+        className="flex min-w-0 items-stretch overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
         {g.tabs.map((t: Tab, i) => {
           const selected = i === g.active;
           const v = currentView(t);
           return (
-            <div key={t.key} data-tab-key={t.key} className="group relative flex shrink-0 items-stretch border-r border-border">
+            <div
+              key={t.key}
+              data-tab-key={t.key}
+              data-tab-index={i}
+              className={`group relative flex shrink-0 items-stretch border-r border-border ${dragging === i ? "opacity-40" : ""}`}
+            >
+              {dropIndex === i && <span aria-hidden="true" className="pointer-events-none absolute -left-px bottom-0 top-0 z-30 w-0.5 bg-accent-line" />}
               <button
                 id={`tab-${g.key}-${i}`}
                 type="button"
@@ -172,6 +245,11 @@ function TabBar({ gi, panelId, last }: { gi: number; panelId: string; last: bool
                 aria-selected={selected}
                 aria-controls={panelId}
                 tabIndex={selected ? 0 : -1}
+                draggable
+                title={t.preview ? "Preview tab: opening another note replaces it. Double-click to keep it open." : undefined}
+                onDragStart={(e) => onTabDragStart(e, i)}
+                onDragEnd={onTabDragEnd}
+                onDoubleClick={() => t.preview && actions.keepTab(gi, i)}
                 onClick={() => actions.activate(gi, i)}
                 onAuxClick={(e) => e.button === 1 && actions.closeTab(gi, i)}
                 onKeyDown={(e) => onKeyDown(e, i)}
@@ -184,7 +262,7 @@ function TabBar({ gi, panelId, last }: { gi: number; panelId: string; last: bool
                 }`}
               >
                 {v.type === "graph" && <GitFork aria-hidden="true" className="size-3.5 shrink-0 stroke-[1.5] text-faint" />}
-                <span className="relative min-w-0 truncate" translate={v.type === "note" ? "no" : undefined}>
+                <span className={`relative min-w-0 truncate ${t.preview ? "italic" : ""}`} translate={v.type === "note" ? "no" : undefined}>
                   {titles[i]}
                 </span>
                 {/* The selection line sits on the strip's bottom hairline, as wide as the label. */}
@@ -211,6 +289,9 @@ function TabBar({ gi, panelId, last }: { gi: number; panelId: string; last: bool
             </div>
           );
         })}
+        {dropIndex === g.tabs.length && g.tabs.length > 0 && (
+          <span aria-hidden="true" className="pointer-events-none relative -ml-px w-0.5 shrink-0 bg-accent-line" />
+        )}
       </div>
       <IconButton label="New tab" shortcut="Alt+T" className="mx-1 size-7 self-center pointer-coarse:size-11" onClick={() => actions.openView({ type: "empty" }, "tab")}>
         <Plus />
@@ -761,7 +842,7 @@ function EmptyView({ gi }: { gi: number }) {
     ["Create new note", "Alt+N", () => actions.newNote("")],
     ["Go to file", "Mod+O", () => actions.setPalette("notes")],
     ["Open today’s daily note", "Mod+Shift+D", () => actions.dailyNote()],
-    ["Open graph view", "Mod+G", () => actions.openView({ type: "graph" })],
+    ["Open graph view", "Mod+G", () => actions.openView({ type: "graph" }, "tab")],
   ];
   const stats: [string, number][] = [
     ["Notes", w.notes.length],

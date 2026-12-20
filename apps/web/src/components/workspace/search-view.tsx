@@ -400,7 +400,7 @@ export function SearchView() {
                   remember();
                   // The engine's own marks too: a stemmed or typo-tolerant hit has no literal query word.
                   queueJump(h.id, [...result.terms, ...markedWords(h.snippets)]);
-                  actions.open(h.id, e.ctrlKey || e.metaKey ? "tab" : "current");
+                  actions.open(h.id, e.ctrlKey || e.metaKey ? "tab" : "preview");
                 }}
                 className="block w-full rounded-md px-2 py-2.5 text-left transition-colors hover:bg-hover"
               >

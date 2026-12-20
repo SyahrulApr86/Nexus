@@ -7,7 +7,7 @@ import type { WorkspaceActions } from "../store";
  */
 export function newCanvas(actions: Pick<WorkspaceActions, "createAndOpen">, folder = "") {
   const path = folder ? `${folder}/Untitled.canvas` : "Untitled.canvas";
-  return actions.createAndOpen(path, serializeCanvas(emptyCanvas()), "current", "editor");
+  return actions.createAndOpen(path, serializeCanvas(emptyCanvas()), "tab", "editor");
 }
 
 /** The path a file card stores for a note: notes as "path.md", canvases with their own extension. */

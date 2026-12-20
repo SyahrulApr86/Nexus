@@ -393,14 +393,14 @@ export function FileExplorer() {
       const path = attachmentRowPath(row.note.id);
       if (k === "Delete") void att?.remove(path);
       else if (k === "F2") void att?.rename(path);
-      else att?.open(path, e.ctrlKey || e.metaKey ? "tab" : "current");
+      else att?.open(path, e.ctrlKey || e.metaKey ? "tab" : "preview");
       return;
     }
     /* end attachments-ui */
     if (k === "Enter" || k === " ") {
       e.preventDefault();
       if (row.kind === "dir") toggle(row.path);
-      else actions.open(row.note.id, e.ctrlKey || e.metaKey ? "tab" : "current");
+      else actions.open(row.note.id, e.ctrlKey || e.metaKey ? "tab" : "preview");
       return;
     }
     if (k === "F2") {
@@ -429,8 +429,8 @@ export function FileExplorer() {
     const more = (e.target as Element).closest("[data-more]");
     if (more) return openMenu(row, more);
     if (row.kind === "dir") toggle(row.path);
-    /* attachments-ui */ else if (isAttachmentRow(row.note.id)) att?.open(attachmentRowPath(row.note.id), e.ctrlKey || e.metaKey ? "tab" : "current");
-    else actions.open(row.note.id, e.ctrlKey || e.metaKey ? "tab" : "current");
+    /* attachments-ui */ else if (isAttachmentRow(row.note.id)) att?.open(attachmentRowPath(row.note.id), e.ctrlKey || e.metaKey ? "tab" : "preview");
+    else actions.open(row.note.id, e.ctrlKey || e.metaKey ? "tab" : "preview");
   };
 
   // Drag a note onto a folder row to move it there; anywhere else in the list moves it to the root.
@@ -571,6 +571,13 @@ export function FileExplorer() {
               const hit = rowAt(e.target);
               if (e.button === 1 && hit?.row.kind === "note" && isAttachmentRow(hit.row.note.id)) return void att?.open(attachmentRowPath(hit.row.note.id), "tab"); /* attachments-ui */
               if (e.button === 1 && hit?.row.kind === "note") actions.open(hit.row.note.id, "tab");
+            }}
+            onDoubleClick={(e) => {
+              if ((e.target as Element).closest("[data-more]")) return;
+              const hit = rowAt(e.target);
+              if (hit?.row.kind !== "note") return;
+              if (isAttachmentRow(hit.row.note.id)) void att?.open(attachmentRowPath(hit.row.note.id), "tab");
+              else actions.open(hit.row.note.id, "tab");
             }}
             onDragStart={(e) => {
               const hit = rowAt(e.target);

@@ -216,7 +216,7 @@ export function BacklinksView() {
               <li key={b.id}>
                 <button
                   type="button"
-                  onClick={(e) => actions.open(b.id, e.ctrlKey || e.metaKey ? "tab" : "current")}
+                  onClick={(e) => actions.open(b.id, e.ctrlKey || e.metaKey ? "tab" : "preview")}
                   className="block w-full rounded-md px-2 py-3 text-left transition-colors hover:bg-hover lg:py-2"
                 >
                   <span className="block truncate text-[13px] font-medium text-fg" translate="no">
@@ -404,7 +404,7 @@ export function TagsView() {
               <li key={n.id}>
                 <button
                   type="button"
-                  onClick={(e) => actions.open(n.id, e.ctrlKey || e.metaKey ? "tab" : "current")}
+                  onClick={(e) => actions.open(n.id, e.ctrlKey || e.metaKey ? "tab" : "preview")}
                   className="block w-full truncate rounded-md px-2 py-3 text-left transition-colors hover:bg-hover lg:py-1.5"
                   translate="no"
                 >

@@ -447,7 +447,7 @@ export function CanvasBoard({
   const openFile = useCallback(
     (file: string, newTab: boolean) => {
       const hit = findRef.current(file);
-      if (hit) actions.open(hit.id, newTab ? "tab" : "current");
+      if (hit) actions.open(hit.id, newTab ? "tab" : "preview");
       else actions.notify(`“${fileLabel(file)}” is not in this vault`, { tone: "error" });
     },
     [actions],
@@ -1032,7 +1032,7 @@ export function CanvasBoard({
     const open = (e.target as HTMLElement).closest<HTMLElement>("[data-canvas-open]");
     if (open) {
       e.preventDefault();
-      actions.open(open.dataset.canvasOpen!, e.ctrlKey || e.metaKey ? "tab" : "current");
+      actions.open(open.dataset.canvasOpen!, e.ctrlKey || e.metaKey ? "tab" : "preview");
     }
   };
 
