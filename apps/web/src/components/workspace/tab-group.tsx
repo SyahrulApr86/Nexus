@@ -35,7 +35,7 @@ import { setFocusPrefs, useFocusPrefs } from "./focus/focus-prefs";
 import { GraphView } from "./graph-view";
 import { Bar, IconButton, Menu, Shortcut, nf, useMenu, type MenuItem } from "./ui";
 import type { TreeNote } from "./api";
-import { dirname } from "@nexus/core/markdown";
+import { dirname, splitFrontmatter } from "@nexus/core/markdown";
 import { openShare } from "./share-dialog"; // vaults-ui
 import { openHistory } from "./history/history-dialog"; // graph-history
 import { emptyCanvas, serializeCanvas } from "@/lib/canvas";
@@ -529,7 +529,9 @@ function NoteView({ id, mode, gi, focused, onClose }: { id: string; mode: "edit"
       }
       const current = w.liveContent(id);
       const editor = handle.current;
-      const at = mode === "edit" && editor ? editor.cursor() : current.length;
+      // Metadata is only recognized at the start of a note. A hidden frontmatter block can
+      // leave the editor's cursor at offset zero, so never insert the embed before or inside it.
+      const at = mode === "edit" && editor ? Math.max(editor.cursor(), splitFrontmatter(current).offset) : current.length;
       const before = current.slice(0, at);
       const after = current.slice(at);
       const insert = `${before && !before.endsWith("\n\n") ? before.endsWith("\n") ? "\n" : "\n\n" : ""}![[${created.path}]]\n${after && !after.startsWith("\n") ? "\n" : ""}`;

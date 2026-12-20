@@ -75,3 +75,13 @@ test("a missing canvas embed does not offer to create a note", async ({ page, ap
   await expect(pane.getByText("Canvas not found. It may have been moved or deleted.")).toBeVisible();
   await expect(pane.locator(".embed-title")).not.toHaveAttribute("href");
 });
+
+test("inserting a diagram preserves frontmatter when the editor cursor starts there", async ({ page, api }) => {
+  const note = await api.createNote("With properties", "---\ntype: note\nproject: Yandok\n---\n\n# Body\n");
+  await openVault(page);
+  await page.getByRole("treeitem", { name: "With properties", exact: true }).click();
+  const pane = page.getByRole("tabpanel", { name: "With properties", exact: true });
+  await pane.getByRole("button", { name: "Insert diagram" }).click();
+  await expect.poll(async () => (await api.getNote(note.id)).content).toMatch(/^---\ntype: note\nproject: Yandok\n---\n\n!\[\[With properties - Diagram\.canvas\]\]/);
+  await expect(pane.getByRole("button", { name: "Properties" })).toBeVisible();
+});
