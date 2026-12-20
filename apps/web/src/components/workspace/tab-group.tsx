@@ -955,7 +955,7 @@ export function TabGroup({ gi }: { gi: number }) {
       >
         <ViewHeader gi={gi} tab={tab} view={view} />
         <ViewTransition key={viewKey} enter="note-in" exit="note-out" default="none">
-          <div className={`min-h-0 flex-1 overscroll-contain ${canvas ? "flex flex-col overflow-clip" : "overflow-y-auto"}`} data-scroll-root>
+          <div className={`relative min-h-0 flex-1 overscroll-contain ${canvas ? "flex flex-col overflow-clip" : "overflow-y-auto"}`} data-scroll-root>
             {/* --- canvas track --- */}
             {view.type === "note" && canvas ? (
               <CanvasView id={view.id} focused={focused} onClose={() => actions.closeTab(gi, g.active)} />
