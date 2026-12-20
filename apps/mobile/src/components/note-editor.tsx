@@ -1,4 +1,5 @@
 import { adjacentDaily, dailyDate, startOfDay } from "@nexus/core/daily";
+import { emptyCanvas, serializeCanvas } from "@nexus/core/canvas";
 import { countWords } from "@nexus/core/markdown";
 import { MenuView } from "@react-native-menu/menu";
 import * as Clipboard from "expo-clipboard";
@@ -55,6 +56,11 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
   const tree = useTree();
   const actions = useTreeActions();
   const editor = useRef<EditorHandle | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const insets = useSafeAreaInsets();
   const [focused, setFocused] = useState(false);
   // A short notice over the note ("Merged a change made elsewhere", "Path copied").
@@ -234,6 +240,7 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           ? { id: "unbookmark", title: "Remove bookmark", image: Platform.select({ ios: "bookmark.slash", default: undefined }) }
           : { id: "bookmark", title: "Bookmark", image: Platform.select({ ios: "bookmark", default: undefined }) },
         { id: "template", title: "Insert template", image: Platform.select({ ios: "doc.on.doc", default: undefined }) },
+        ...(!canvas ? [{ id: "diagram", title: "Insert diagram", image: Platform.select({ ios: "rectangle.3.group", default: undefined }) }] : []),
         { id: "attachments", title: "Attachments…", image: Platform.select({ ios: "paperclip", default: undefined }) },
         { id: "share", title: "Share…", image: Platform.select({ ios: "square.and.arrow.up", default: undefined }) },
         { id: "history", title: "Version history", image: Platform.select({ ios: "clock.arrow.circlepath", default: undefined }) },
@@ -293,6 +300,22 @@ function LoadedNote({ note: n, title }: { note: NoteDetail; title?: string }) {
           return;
         }
         if (e === "template") return router.push({ pathname: "/templates", params: { mode: "insert", id: n.id, name: n.name } });
+        if (e === "diagram") {
+          if (actions.create.isPending) return;
+          let created: Awaited<ReturnType<typeof actions.create.mutateAsync>> | undefined;
+          try {
+            const folder = parentOf(n.path);
+            const name = `${n.name.replace(/[\[\]|#]/g, "-")} - Diagram.canvas`;
+            created = await actions.create.mutateAsync({ path: folder ? `${folder}/${name}` : name, content: serializeCanvas(emptyCanvas()) });
+            if (!mounted.current) return;
+            const text = session.text;
+            session.edit(`${text}${text && !text.endsWith("\n\n") ? text.endsWith("\n") ? "\n" : "\n\n" : ""}![[${created.path}]]\n`);
+            flash("Diagram added to note");
+          } catch (error) {
+            if (mounted.current) notify(created ? "Diagram created, but couldn’t add it to the note" : "Couldn’t create the diagram", error instanceof Error ? error.message : "Please try again.");
+          }
+          return;
+        }
         if (e === "copy-path") {
           await Clipboard.setStringAsync(canvas ? n.path : `${n.path}.md`);
           haptic.tap();

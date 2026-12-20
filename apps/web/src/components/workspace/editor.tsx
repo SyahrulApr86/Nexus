@@ -351,6 +351,10 @@ export function Editor({ initial, label, onChange, noteNames, tagNames, exists, 
           frontmatterBand,
           /* render: links carry their fragment; rendered callouts resolve notes, tags and images */
           livePreview({
+            loadEmbed: async (target) => {
+              const result = await api.resolve(target);
+              return result.id ? api.get(result.id) : null;
+            },
             openLink: (target, newTab, fragment) => followRef.current(target, newTab, fragment),
             exists: () => cb.current.exists,
             openTag: (tag) => cb.current.onOpenTag(tag),

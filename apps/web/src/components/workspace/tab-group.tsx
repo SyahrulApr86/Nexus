@@ -38,6 +38,8 @@ import type { TreeNote } from "./api";
 import { dirname } from "@nexus/core/markdown";
 import { openShare } from "./share-dialog"; // vaults-ui
 import { openHistory } from "./history/history-dialog"; // graph-history
+import { emptyCanvas, serializeCanvas } from "@/lib/canvas";
+import { api } from "./api";
 /* templates-properties */
 import { Properties } from "./properties";
 import { hideFrontmatter } from "./properties-extension";
@@ -498,6 +500,48 @@ function NoteView({ id, mode, gi, focused, onClose }: { id: string; mode: "edit"
   const error = w.error;
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const handle = w.handle;
+  const [creatingCanvas, setCreatingCanvas] = useState(false);
+  const activeNote = useRef(true);
+  const idRef = useRef(id);
+  const modeRef = useRef(mode);
+  useLayoutEffect(() => {
+    idRef.current = id;
+    modeRef.current = mode;
+  }, [id, mode]);
+  useEffect(() => {
+    activeNote.current = true;
+    return () => { activeNote.current = false; };
+  }, [id]);
+
+  const insertCanvas = async () => {
+    if (!note || creatingCanvas) return;
+    setCreatingCanvas(true);
+    const originalEditor = handle.current;
+    let created: Awaited<ReturnType<typeof api.create>> | null = null;
+    try {
+      const folder = dirname(note.path);
+      const name = `${note.name.replace(/[\[\]|#]/g, "-")} - Diagram.canvas`;
+      created = await api.create(folder ? `${folder}/${name}` : name, serializeCanvas(emptyCanvas()));
+      await actions.refreshTree();
+      if (!activeNote.current || idRef.current !== id || modeRef.current !== mode || (mode === "edit" && handle.current !== originalEditor)) {
+        actions.notify(`Created “${created.name}”. Open it from the file explorer.`);
+        return;
+      }
+      const current = w.liveContent(id);
+      const editor = handle.current;
+      const at = mode === "edit" && editor ? editor.cursor() : current.length;
+      const before = current.slice(0, at);
+      const after = current.slice(at);
+      const insert = `${before && !before.endsWith("\n\n") ? before.endsWith("\n") ? "\n" : "\n\n" : ""}![[${created.path}]]\n${after && !after.startsWith("\n") ? "\n" : ""}`;
+      if (mode === "edit" && editor) editor.apply({ from: at, to: at, insert }, at + insert.length);
+      else actions.onChange(id, before + insert + after);
+      actions.notify(`Created “${created.name}”`);
+    } catch {
+      actions.notify(created ? `Created “${created.name}”, but couldn’t add it to the note. Find it in the file explorer.` : "Couldn’t create the diagram. Try again.", { tone: "error" });
+    } finally {
+      setCreatingCanvas(false);
+    }
+  };
   const ready = !!note;
   const { peekFocusRequest, clearFocusRequest } = actions;
   /* templates-properties */
@@ -559,6 +603,9 @@ function NoteView({ id, mode, gi, focused, onClose }: { id: string; mode: "edit"
       <ConflictBanner noteId={note.id} /> {/* conflict-diff */}
       {/* templates-properties */}
       {showProperties === "visible" && <Properties id={note.id} gi={gi} mode={mode} />}
+      <button type="button" onClick={() => void insertCanvas()} disabled={creatingCanvas} className="mb-3 rounded-md px-2 py-1 text-[13px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50">
+        {creatingCanvas ? "Creating diagram…" : "+ Insert diagram"}
+      </button>
       {/* end templates-properties */}
       {mode === "edit" ? (
         <Editor

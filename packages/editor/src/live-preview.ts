@@ -51,6 +51,7 @@ import { maskCode, stripComments } from "@nexus/core/markdown";
 import { fragmentLine, type Fragment } from "./markdown/fragment-nav";
 import type { AttachmentLookup } from "./markdown/attachments";
 import { linkFailedImages } from "./markdown/remote-images";
+import { hydrateEmbeds, refreshCanvasEmbeds, type EmbedLoader } from "./markdown/embeds-client";
 
 /* query-block */
 import { queryBlockPreview } from "./query/live-preview";
@@ -69,6 +70,7 @@ export type LivePreviewHandlers = {
   openTag?: (tag: string) => void;
   /** Attachments, so images inside a rendered callout resolve. */
   attachments?: () => AttachmentLookup | undefined;
+  loadEmbed?: EmbedLoader;
 };
 
 const WIKILINK = /(!?)\[\[([^\[\]\n]+?)\]\]/g;
@@ -158,7 +160,7 @@ class RuleWidget extends WidgetType {
   }
 }
 
-type PreviewBlockKind = "callout" | "table" | "diagram" | "math";
+type PreviewBlockKind = "callout" | "table" | "diagram" | "math" | "canvas";
 
 function mathElement(source: string, display: boolean) {
   const code = document.createElement("code");
@@ -210,7 +212,7 @@ class MarkdownBlockWidget extends WidgetType {
     }
     if (this.kind === "math") wrap.append(mathElement(this.source.trim(), true));
     else wrap.innerHTML = html;
-    const expected = this.kind === "table" ? "table" : this.kind === "callout" ? ".callout" : "code";
+    const expected = this.kind === "table" ? "table" : this.kind === "callout" ? ".callout" : this.kind === "canvas" ? ".embed" : "code";
     if (!wrap.querySelector(expected)) {
       wrap.textContent = this.source; // never hide text the renderer could not draw
       wrap.style.whiteSpace = "pre-wrap";
@@ -220,10 +222,17 @@ class MarkdownBlockWidget extends WidgetType {
       box.disabled = false;
       box.tabIndex = -1;
     }
-    for (const a of wrap.querySelectorAll("a")) a.tabIndex = -1;
+    if (this.kind !== "canvas") for (const a of wrap.querySelectorAll("a")) a.tabIndex = -1;
     for (const s of wrap.querySelectorAll("summary")) s.tabIndex = -1;
     const mathSignal = { cancelled: false };
     const measure = () => { if (wrap.isConnected) view.requestMeasure(); };
+    let refreshCanvas: ((event: Event) => void) | undefined;
+    if (this.kind === "canvas" && this.handlers.loadEmbed) {
+      const options = { load: this.handlers.loadEmbed, render: (md: string) => renderMarkdown(md, exists), signal: mathSignal, onRendered: measure };
+      void hydrateEmbeds(wrap, options).then(measure);
+      refreshCanvas = (event) => refreshCanvasEmbeds(wrap, (event as CustomEvent<string>).detail, options);
+      window.addEventListener("nexus:canvas-saved", refreshCanvas);
+    }
     void renderMath(wrap, mathSignal).then(measure);
     let diagramSignal = { cancelled: false };
     const draw = () => {
@@ -251,6 +260,7 @@ class MarkdownBlockWidget extends WidgetType {
       : () => {};
     widgetCleanup.set(wrap, () => {
       mathSignal.cancelled = true;
+      if (refreshCanvas) window.removeEventListener("nexus:canvas-saved", refreshCanvas);
       diagramSignal.cancelled = true;
       observer?.disconnect();
       media?.removeEventListener("change", draw);
@@ -310,7 +320,7 @@ class MarkdownBlockWidget extends WidgetType {
         e.preventDefault();
         return;
       }
-      if (this.kind !== "callout") {
+      if (this.kind !== "callout" && this.kind !== "canvas") {
         const row = el.closest<HTMLTableRowElement>("tr");
         const first = view.state.doc.lineAt(view.posAtDOM(wrap)).number;
         // The rendered header has no delimiter row, so skip it for body rows.
@@ -350,7 +360,9 @@ function blockRanges(state: EditorState): { from: number; to: number; kind: Prev
   for (let n = syntaxTree(state).topNode.firstChild; n; n = n.nextSibling) {
     if (n.from < fmEnd) continue;
     const first = state.doc.lineAt(n.from);
-    if (n.name === "Table") {
+    if (n.name === "Paragraph" && /^\s*!\[\[[^\]\n]+\.canvas(?:\|[^\]\n]*)?\]\]\s*$/i.test(first.text)) {
+      out.push({ from: first.from, to: first.to, kind: "canvas" });
+    } else if (n.name === "Table") {
       out.push({ from: first.from, to: state.doc.lineAt(n.to).to, kind: "table" });
     } else if (n.name === "Blockquote" && CALLOUT_HEAD.test(first.text)) {
       out.push({ from: first.from, to: state.doc.lineAt(n.to).to, kind: "callout" });
@@ -899,6 +911,7 @@ const theme = EditorView.baseTheme({
   ".cm-lp-table th, .cm-lp-table td": { overflowWrap: "normal" },
   ".cm-lp-table a": { cursor: "pointer" },
   ".cm-lp-diagram, .cm-lp-math": { padding: "6px 0", cursor: "text", whiteSpace: "normal", maxWidth: "100%" },
+  ".cm-lp-canvas": { padding: "6px 0", whiteSpace: "normal", maxWidth: "100%" },
   ".cm-lp-math-inline": { cursor: "text", fontSize: "inherit", lineHeight: "inherit" },
 });
 

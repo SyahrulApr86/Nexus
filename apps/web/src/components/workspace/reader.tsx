@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { renderMarkdown } from "@/lib/markdown/render";
 import { toggleTask, toggleTaskAt } from "@/lib/markdown/tasks";
-import { hydrateEmbeds, type EmbedLoader } from "@/lib/markdown/embeds-client";
+import { hydrateEmbeds, refreshCanvasEmbeds, type EmbedLoader } from "@/lib/markdown/embeds-client";
 import { renderMermaid } from "@/lib/markdown/mermaid-client";
 import { renderPlantUml } from "@nexus/editor/markdown/plantuml-client";
 import { attachDiagramZoom } from "@nexus/editor/markdown/diagram-zoom";
@@ -157,15 +157,24 @@ export function Reader({
       }
     };
     draw(root);
-    void hydrateEmbeds(root, {
+    const embedOptions = {
       load,
-      render: (md) => safeRender(md, (t) => existsRef.current(t), lookupRef.current),
+      render: (md: string) => safeRender(md, (t) => existsRef.current(t), lookupRef.current),
       signal,
       onRendered: draw,
       chain: noteId ? [noteId] : [],
-    });
+    };
+    void hydrateEmbeds(root, embedOptions);
+    const refresh = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (!id) return;
+      cache.clear();
+      refreshCanvasEmbeds(root, id, embedOptions);
+    };
+    window.addEventListener("nexus:canvas-saved", refresh);
     return () => {
       signal.cancelled = true;
+      window.removeEventListener("nexus:canvas-saved", refresh);
     };
   }, [html, noteId]);
 

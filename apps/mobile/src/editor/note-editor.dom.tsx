@@ -353,6 +353,7 @@ export default function NoteEditor(props: Props) {
     on
       ? [
           livePreview({
+            loadEmbed: (target) => live.current.loadNote(target),
             openLink: (target, _newTab, fragment) => openLink(target, fragment),
             exists: () => exists.current,
             openTag: (tag) => void live.current.onOpenTag(tag),

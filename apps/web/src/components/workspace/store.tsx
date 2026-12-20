@@ -824,6 +824,7 @@ function useWorkspaceState(user: User, initialPrefs?: InitialPrefs) {
           ownSaves.current.set(id, [...(ownSaves.current.get(id) ?? []), Date.parse(r.updatedAt)].slice(-OWN_SAVES_KEPT)); // live-sync
           const before = serverText.current.get(id);
           serverText.current.set(id, p.content);
+          if (/\.canvas$/i.test(notesRef.current[id]?.path ?? "")) window.dispatchEvent(new CustomEvent("nexus:canvas-saved", { detail: id }));
           textAt.current.set(id, r.updatedAt);
           autoMerges.current.delete(id);
           const was = before === undefined ? null : signals(before);

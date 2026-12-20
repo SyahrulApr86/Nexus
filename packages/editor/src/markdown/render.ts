@@ -164,7 +164,8 @@ function preprocess(
       edits.push({ from, to, text: attachmentMarkdown(esc(text.trim()), file, !!m[1], heading ?? "") });
       continue;
     }
-    const ghost = !!target.trim() && !exists(target.trim());
+    // Canvas embeds resolve asynchronously: the tree can still be refreshing after creation.
+    const ghost = !!target.trim() && !/\.canvas$/i.test(target.trim()) && !exists(target.trim());
     if (m[1] && target.trim() && isBlockEmbed(md, from, to, target)) {
       edits.push({ from, to, text: embedLinkMarkdown(`↳ ${esc(label.trim())}`, targetPart.trim(), ghost) });
       continue;

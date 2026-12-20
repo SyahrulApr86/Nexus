@@ -36,7 +36,7 @@ export type AttachmentLookup = ((target: string) => AttachmentRef | null) & {
 
 /** File names an embed treats as attachments even when they do not resolve (a missing image). */
 export const ATTACHMENT_NAME =
-  /\.(png|jpe?g|gif|webp|avif|bmp|svg|pdf|mp3|wav|ogg|m4a|flac|mp4|webm|mov|canvas)$/i;
+  /\.(png|jpe?g|gif|webp|avif|bmp|svg|pdf|mp3|wav|ogg|m4a|flac|mp4|webm|mov)$/i;
 
 const lower = (s: string) => s.toLowerCase();
 const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
