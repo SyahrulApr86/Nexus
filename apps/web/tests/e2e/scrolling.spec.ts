@@ -16,10 +16,14 @@ test("a long note scrolls inside its pane without making the page itself scrolla
     page.evaluate(() => ({
       document: document.documentElement.scrollHeight - window.innerHeight,
       body: document.body.scrollHeight - window.innerHeight,
+      rootOverflow: getComputedStyle(document.documentElement).overflowY,
+      bodyOverflow: getComputedStyle(document.body).overflowY,
     }));
 
   await expect.poll(async () => (await pageOverflow()).document).toBeLessThanOrEqual(1);
   expect((await pageOverflow()).body).toBeLessThanOrEqual(1);
+  expect((await pageOverflow()).rootOverflow).toBe("hidden");
+  expect((await pageOverflow()).bodyOverflow).toBe("hidden");
   await page.evaluate(() => window.scrollTo(0, 99999));
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 

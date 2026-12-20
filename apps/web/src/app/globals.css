@@ -210,6 +210,15 @@
     touch-action: manipulation;
   }
 
+  /* The workspace is a fixed app shell with its own scrollers; the page itself never scrolls, so a
+     transient layout can never flash a page scrollbar. Login, landing and share pages still scroll. */
+  html:has(#workbench),
+  html:has(#workspace-skeleton),
+  body:has(#workbench),
+  body:has(#workspace-skeleton) {
+    overflow: hidden;
+  }
+
   @media (pointer: fine) {
     html {
       overscroll-behavior: none;
